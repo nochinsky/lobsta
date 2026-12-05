@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import argparse
-import getpass
 import json
 import logging
 import os
@@ -19,7 +18,9 @@ import shutil
 import signal
 import subprocess
 import sys
+import termios
 import time
+import tty
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -272,6 +273,7 @@ def cmd_sandbox(args) -> int:
 SERVERS = [(8080, "llama.cpp"), (11434, "Ollama"), (1234, "LM Studio"), (8000, "vLLM"), (30000, "SGLang")]
 
 
+TOKEN = re.compile(r"\d+:[A-Za-z0-9_-]{30,}")   # a Telegram bot token
 ACCEPT_DEFAULTS = False   # setup --yes: answer every question with its default (scripts, CI)
 
 
@@ -288,6 +290,30 @@ def yes(question: str, default: bool = True) -> bool:
         return default
     answer = input(f"{question} [{'Y/n' if default else 'y/N'}]: ").strip().lower()
     return default if not answer else answer in ("y", "yes")
+
+
+def ask_secret(question: str) -> str:
+    """Read a secret, echoing • per character: a paste is visible without being readable."""
+    print(question, end="", flush=True)
+    if not sys.stdin.isatty():
+        return sys.stdin.readline().strip()
+    fd = sys.stdin.fileno()
+    old = termios.tcgetattr(fd)
+    tty.setcbreak(fd, termios.TCSANOW)   # no echo, one key at a time; Ctrl+C still works
+    chars: list[bytes] = []
+    try:
+        while (c := os.read(fd, 1)) not in (b"\r", b"\n", b""):
+            if c in (b"\x7f", b"\b"):
+                if chars:
+                    chars.pop()
+                    print("\b \b", end="", flush=True)
+            elif c >= b" ":
+                chars.append(c)
+                print("•", end="", flush=True)
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        print()
+    return b"".join(chars).decode(errors="replace").strip()
 
 
 def choose(question: str, options: list[str], default: int = 1) -> int:
@@ -356,7 +382,7 @@ def setup_model(args, home: Path) -> str | None:
         api_key = cfgmod.read_secret(key_file, home)
     state, ids = probe(base_url, api_key, timeout=5)
     if state == "key" and not args.api_key_file:
-        answer = getpass.getpass("  The server needs an API key. Paste it, or the path of a file containing it (hidden): ").strip()
+        answer = ask_secret("  The server needs an API key. Paste it, or the path of a file containing it: ")
         if answer and Path(answer).expanduser().is_file():
             key_file = str(Path(answer).expanduser().resolve())
             api_key = cfgmod.read_secret(key_file, home)
@@ -388,7 +414,7 @@ def setup_search(args, home: Path) -> str:
         "Exa — free, no key (default)", "Brave Search API — needs a key", "SearXNG — your own instance", "off"])]
     lines = ["[search]", f"provider = {toml_value(provider)}"]
     if provider == "brave":
-        lines.append(f"brave_api_key = {toml_value(getpass.getpass('  Brave API key (hidden): ').strip())}")
+        lines.append(f"brave_api_key = {toml_value(ask_secret('  Brave API key: '))}")
     elif provider == "searxng":
         lines.append(f"searxng_url = {toml_value(ask('  SearXNG URL (JSON output enabled)', 'http://127.0.0.1:8888'))}")
     return "\n".join(lines) + "\n"
@@ -426,16 +452,22 @@ def cmd_setup(args) -> int:
     if token_file.exists():
         print(f"  {OK} token already saved")
     else:
-        if args.token_file:
-            token = cfgmod.read_secret(str(Path(args.token_file).expanduser().resolve()), home)
-        else:
+        if not args.token_file:
             print("  In Telegram, open @BotFather, send /newbot, and paste the token it gives you.")
-            token = getpass.getpass("  Bot token (hidden): ").strip()
-        try:
-            bot_name = Telegram(token).call("getMe")["username"]
-        except TelegramError as e:
-            print(f"  {BAD} that token doesn't work: {e}", file=sys.stderr)
-            return 1
+        while True:
+            if args.token_file:
+                token = cfgmod.read_secret(str(Path(args.token_file).expanduser().resolve()), home)
+            else:
+                token = ask_secret("  Bot token: ")
+            try:
+                if not TOKEN.fullmatch(token):
+                    raise TelegramError("it should look like 123456789:AAH… (digits, a colon, then letters)")
+                bot_name = Telegram(token).call("getMe")["username"]
+                break
+            except TelegramError as e:
+                print(f"  {BAD} that token doesn't work: {e}", file=sys.stderr)
+                if args.token_file or not sys.stdin.isatty():
+                    return 1
         token_file.write_text(f"# Telegram bot token for @{bot_name}. Private.\n{token}\n", encoding="utf-8")
         token_file.chmod(0o600)
         print(f"  {OK} @{bot_name}")

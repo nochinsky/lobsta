@@ -127,6 +127,24 @@ class Configuration(unittest.TestCase):
             tomllib.loads(section)
 
 
+    def test_ask_secret_echoes_dots_and_handles_paste_and_backspace(self):
+        import io, os, pty, threading
+        from unittest import mock
+        from lobsta.cli import TOKEN, ask_secret
+        master, slave = pty.openpty()
+        try:
+            # once the prompt is up: a paste, a typo erased, a stray Escape
+            threading.Timer(0.2, os.write, (master, b"123:abcX\x7f\x1bdef\r")).start()
+            with open(slave, "r", closefd=False) as tty_in, mock.patch("sys.stdin", tty_in), \
+                    mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                self.assertEqual(ask_secret("Token: "), "123:abcdef")
+            self.assertIn("Token: •••••••", out.getvalue())
+            self.assertNotIn("abc", out.getvalue())
+        finally:
+            os.close(master), os.close(slave)
+        self.assertTrue(TOKEN.fullmatch("123456789:AAH" + "x" * 32))
+        self.assertFalse(TOKEN.fullmatch("123456789:AAHxx 123456789:AAHxx"))
+
 class ToolSet(unittest.TestCase):
     def config(self, sandbox: bool, search: str = "exa"):
         return Config(home=Path("."), telegram_token="t", models={"m": Model(name="m", base_url="", model="m")},
