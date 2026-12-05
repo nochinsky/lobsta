@@ -1,82 +1,47 @@
-"""lobsta command line: setup, start, stop, status, run, doctor, sandbox build."""
+"""lobsta command line. Linux (including WSL2) and macOS; the background service uses systemd."""
 from __future__ import annotations
 
 import argparse
 import getpass
 import json
 import logging
-import logging.handlers
 import os
 import shutil
 import signal
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 from lobsta import __version__, config as cfgmod
 from lobsta.config import HOME, ConfigError
 
-IS_WIN = os.name == "nt"
+UNIT = "lobsta.service"
+UNIT_FILE = Path.home() / ".config" / "systemd" / "user" / UNIT
 
 
-# ---------- single-instance lock: the running bot holds it; its pid is in lobsta.pid ----------
-def _try_lock(f) -> bool:
-    try:
-        f.seek(0)
-        if IS_WIN:
-            import msvcrt
-            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return True
-    except OSError:
-        return False
+def systemctl(*args: str, check: bool = False) -> subprocess.CompletedProcess:
+    return subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True, check=check)
 
 
-def _unlock(f):
-    try:
-        f.seek(0)
-        if IS_WIN:
-            import msvcrt
-            msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
-    except OSError:
-        pass
+def service_installed() -> bool:
+    return UNIT_FILE.exists()
 
 
-def running_pid(home: Path) -> int | None:
-    """PID of the running bot, or None. The lock proves the PID file belongs to a live bot."""
-    lock = home / "lobsta.lock"
-    if not lock.exists():
-        return None
-    with open(lock, "a+") as f:
-        if _try_lock(f):
-            _unlock(f)
-            return None
-    try:
-        return int((home / "lobsta.pid").read_text().strip())
-    except (FileNotFoundError, ValueError):
-        return -1
-
-
-# ---------- commands ----------
+# ---------- run (foreground; what the service executes) ----------
 def cmd_run(args) -> int:
+    import fcntl
     home = args.home
     home.mkdir(parents=True, exist_ok=True)
-    lock = open(home / "lobsta.lock", "a+")
-    if not _try_lock(lock):
-        print("lobsta is already running (lobsta stop).", file=sys.stderr)
+    lock = open(home / "lobsta.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("lobsta is already running (lobsta status).", file=sys.stderr)
         return 1
-    (home / "lobsta.pid").write_text(str(os.getpid()))
     config = cfgmod.load(home)
-    setup_logging(home, config.secrets(), console=not args.background)
+    setup_logging(config.secrets())
     log = logging.getLogger("lobsta")
-    if not IS_WIN:
-        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     from lobsta.bot import Bot
     try:
         Bot(config).run()
@@ -90,13 +55,11 @@ def cmd_run(args) -> int:
                 sandbox.get(config.sandbox).remove_all()
             except Exception:
                 pass
-        _unlock(lock)
     return 0
 
 
-def setup_logging(home: Path, secrets: list[str], console: bool):
-    (home / "logs").mkdir(exist_ok=True)
-
+def setup_logging(secrets: list[str]):
+    """Log to stderr; under systemd that is the journal (journalctl --user -u lobsta)."""
     class Redact(logging.Filter):
         def filter(self, record):
             msg = record.getMessage()
@@ -105,57 +68,76 @@ def setup_logging(home: Path, secrets: list[str], console: bool):
             record.msg, record.args = msg, ()
             return True
 
-    handlers = [logging.handlers.RotatingFileHandler(home / "logs" / "lobsta.log", maxBytes=5_000_000, backupCount=3,
-                                                     encoding="utf-8")]
-    if console:
-        handlers.append(logging.StreamHandler())
-    fmt = logging.Formatter("%(asctime)s %(levelname)s %(message)s", "%Y-%m-%d %H:%M:%S")
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter("%(levelname)s %(message)s" if os.environ.get("INVOCATION_ID")
+                                           else "%(asctime)s %(levelname)s %(message)s", "%H:%M:%S"))
+    handler.addFilter(Redact())
     root = logging.getLogger("lobsta")
     root.setLevel(logging.INFO)
-    for h in handlers:
-        h.setFormatter(fmt)
-        h.addFilter(Redact())
-        root.addHandler(h)
+    root.addHandler(handler)
 
 
-def cmd_start(args) -> int:
-    home = args.home
-    if pid := running_pid(home):
-        print(f"lobsta is already running (pid {pid}).")
+# ---------- service ----------
+def cmd_service(args) -> int:
+    if args.action == "uninstall":
+        systemctl("disable", "--now", UNIT)
+        UNIT_FILE.unlink(missing_ok=True)
+        systemctl("daemon-reload")
+        print("Service removed.")
         return 0
-    try:
-        cfgmod.load(home)
-    except ConfigError as e:
-        print(f"Cannot start: {e}", file=sys.stderr)
+    if not shutil.which("systemctl"):
+        print("systemd is not available; run lobsta in the foreground with: lobsta run", file=sys.stderr)
         return 1
-    (home / "logs").mkdir(parents=True, exist_ok=True)
-    out = open(home / "logs" / "lobsta.out", "ab")
-    env = {**os.environ, "LOBSTA_HOME": str(home),
-           "PYTHONPATH": os.pathsep.join(filter(None, [str(Path(__file__).resolve().parent.parent), os.environ.get("PYTHONPATH")]))}
-    argv = [sys.executable, "-m", "lobsta", "run", "--background"]
-    if IS_WIN:
-        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-        try:
-            subprocess.Popen(argv, stdout=out, stderr=out, stdin=subprocess.DEVNULL, env=env,
-                             creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB)
-        except OSError:
-            subprocess.Popen(argv, stdout=out, stderr=out, stdin=subprocess.DEVNULL, env=env, creationflags=flags)
-    else:
-        subprocess.Popen(argv, stdout=out, stderr=out, stdin=subprocess.DEVNULL, env=env, start_new_session=True)
-    for _ in range(40):
-        time.sleep(0.25)
-        if running_pid(home):
-            break
-    time.sleep(2)
-    if not running_pid(home):
-        print(f"lobsta exited at startup; see {home / 'logs'}", file=sys.stderr)
+    cfgmod.load(args.home)  # fail early on a broken config
+    package_root = Path(__file__).resolve().parent.parent
+    UNIT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    UNIT_FILE.write_text(f"""[Unit]
+Description=lobsta Telegram assistant
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Environment=LOBSTA_HOME={args.home}
+Environment=PYTHONPATH={package_root}
+Environment=PYTHONUNBUFFERED=1
+ExecStart={sys.executable} -m lobsta run
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=default.target
+""", encoding="utf-8")
+    systemctl("daemon-reload", check=True)
+    r = systemctl("enable", "--now", UNIT)
+    if r.returncode:
+        print(r.stderr.strip(), file=sys.stderr)
         return 1
-    print(f"lobsta is running (pid {running_pid(home)}). Log: {home / 'logs' / 'lobsta.log'}")
-    show_pairing(home)
+    print(f"Installed and started {UNIT_FILE}")
+    linger = subprocess.run(["loginctl", "show-user", os.environ.get("USER", ""), "-p", "Linger"],
+                            capture_output=True, text=True).stdout.strip()
+    if linger != "Linger=yes":
+        print(f"To keep it running without a login session: sudo loginctl enable-linger {os.environ.get('USER', '$USER')}")
+    show_pairing(args.home)
+    return 0
+
+
+def _service_cmd(action: str, args) -> int:
+    if not service_installed():
+        print("The service is not installed: lobsta service install   (or run in the foreground: lobsta run)",
+              file=sys.stderr)
+        return 1
+    r = systemctl(action, UNIT)
+    if r.returncode:
+        print(r.stderr.strip(), file=sys.stderr)
+        return 1
+    print(f"lobsta: {systemctl('is-active', UNIT).stdout.strip()}")
+    if action in ("start", "restart"):
+        show_pairing(args.home)
     return 0
 
 
 def show_pairing(home: Path):
+    import time
     from lobsta.access import Access
     for _ in range(20):
         a = Access(home)
@@ -167,56 +149,25 @@ def show_pairing(home: Path):
         time.sleep(0.5)
 
 
-def cmd_stop(args) -> int:
-    home = args.home
-    pid = running_pid(home)
-    if not pid:
-        print("lobsta is not running.")
-    elif pid < 0:
-        print("lobsta holds its lock but has no pid file; stop it manually.", file=sys.stderr)
-        return 1
-    else:
-        if IS_WIN:
-            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
-        else:
-            os.kill(pid, signal.SIGTERM)
-        for _ in range(40):
-            if not running_pid(home):
-                break
-            time.sleep(0.25)
-        else:
-            if not IS_WIN:
-                os.kill(pid, signal.SIGKILL)
-        print("lobsta stopped.")
-    try:
-        config = cfgmod.load(home)
-        if config.sandbox.enabled:
-            from lobsta.tools import sandbox
-            sandbox.get(config.sandbox).remove_all()
-    except Exception:
-        pass
-    return 0
-
-
 def cmd_status(args) -> int:
     home = args.home
-    pid = running_pid(home)
-    print(f"lobsta {__version__} — {'running (pid %s)' % pid if pid else 'not running'}")
+    state = systemctl("is-active", UNIT).stdout.strip() if service_installed() else "service not installed"
+    print(f"lobsta {__version__} — {state}")
     print(f"home: {home}")
     try:
         config = cfgmod.load(home)
         print(f"models: {', '.join(f'{n} ({m.model} @ {m.base_url})' for n, m in config.models.items())}")
-        print(f"sandbox: {'on (' + config.sandbox.docker + ', ' + config.sandbox.image + ')' if config.sandbox.enabled else 'off'}")
-        print(f"search: {config.search}")
+        print(f"sandbox: {'on (' + config.sandbox.image + ')' if config.sandbox.enabled else 'off'} · search: {config.search}")
     except ConfigError as e:
         print(f"config: {e}")
-    if pid:
-        show_pairing(home)
-    log = home / "logs" / "lobsta.log"
-    if log.exists():
-        print("\nlast log lines:")
-        for line in log.read_text(encoding="utf-8", errors="replace").splitlines()[-8:]:
-            print("  " + line[:200])
+    from lobsta.access import Access
+    if code := Access(home).code():
+        print(f"\nNot paired yet: send  /pair {code}  to your bot.")
+    if service_installed():
+        log = subprocess.run(["journalctl", "--user", "-u", UNIT, "-n", "8", "--no-pager", "-o", "short-iso"],
+                             capture_output=True, text=True).stdout.strip()
+        if log:
+            print("\n" + log)
     return 0
 
 
@@ -255,12 +206,18 @@ def cmd_doctor(args) -> int:
         check("web search (Exa)", lambda: f"{len(web.exa('web_search_exa', {'query': 'python.org', 'numResults': 1}, config.exa_api_key))} chars")
     if config.sandbox.enabled:
         def sandbox_check():
-            problem = sandbox.get(config.sandbox).check()
-            if problem:
+            if problem := sandbox.get(config.sandbox).check():
                 raise RuntimeError(problem)
             return config.sandbox.image
         check("sandbox", sandbox_check)
     return 0 if ok else 1
+
+
+def cmd_eval(args) -> int:
+    from lobsta import evals
+    config = cfgmod.load(args.home)
+    only = [s.strip() for s in args.only.split(",")] if args.only else None
+    return evals.run(config, args.model, args.thinking, only)
 
 
 def cmd_sandbox(args) -> int:
@@ -269,11 +226,9 @@ def cmd_sandbox(args) -> int:
     box = sandbox.get(config.sandbox)
     if args.action == "build":
         return box.build()
-    if args.action == "clean":
-        box.remove_all()
-        print("Removed all lobsta sandbox containers (workspace files are kept).")
-        return 0
-    return 1
+    box.remove_all()
+    print("Removed all lobsta sandbox containers (workspace files are kept).")
+    return 0
 
 
 # ---------- setup ----------
@@ -298,18 +253,11 @@ THINKING = {
 }
 
 
-def find_docker() -> str | None:
-    candidates = ["docker"] + (["wsl docker"] if IS_WIN and shutil.which("wsl") else [])
-    for prefix in candidates:
-        if prefix == "docker" and not shutil.which("docker"):
-            continue
-        try:
-            r = subprocess.run([*prefix.split(), "version", "--format", "{{.Server.Version}}"], capture_output=True, timeout=90)
-            if r.returncode == 0:
-                return prefix
-        except (OSError, subprocess.TimeoutExpired):
-            pass
-    return None
+def docker_works(prefix: str) -> bool:
+    try:
+        return subprocess.run([*prefix.split(), "version"], capture_output=True, timeout=60).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 def cmd_setup(args) -> int:
@@ -317,15 +265,15 @@ def cmd_setup(args) -> int:
     from lobsta.telegram import Telegram, TelegramError
     home: Path = args.home
     home.mkdir(parents=True, exist_ok=True)
+    home.chmod(0o700)
     print(f"lobsta setup — everything is stored in {home}\n")
 
-    # Telegram
     token_file = home / "telegram-token"
     if token_file.exists():
         print("Telegram: token already saved.")
     else:
         if args.token_file:
-            token = cfgmod.read_secret(str(Path(args.token_file).resolve()), home)
+            token = cfgmod.read_secret(str(Path(args.token_file).expanduser().resolve()), home)
         else:
             print("Create a bot with @BotFather in Telegram (/newbot) and paste its token (input hidden).")
             token = getpass.getpass("Bot token: ").strip()
@@ -335,33 +283,31 @@ def cmd_setup(args) -> int:
             print(f"That token does not work: {e}", file=sys.stderr)
             return 1
         token_file.write_text(f"# Telegram bot token for @{name}. Private.\n{token}\n", encoding="utf-8")
-        if not IS_WIN:
-            token_file.chmod(0o600)
+        token_file.chmod(0o600)
         print(f"Telegram: @{name} saved.")
 
     config_file = home / "config.toml"
     if config_file.exists():
         print(f"Config: keeping {config_file} (edit it to change models or tools).")
     else:
-        # Model
-        base_url = args.base_url or ask("Model server URL (OpenAI-compatible; llama.cpp :8080/v1, Ollama :11434/v1, LM Studio :1234/v1)",
-                                        "http://127.0.0.1:8080/v1")
-        key_line = ""
-        api_key = ""
-        if args.api_key_file:
-            key_line = f"api_key_file = {toml_str(str(Path(args.api_key_file).resolve()))}"
-            api_key = cfgmod.read_secret(str(Path(args.api_key_file).resolve()), home)
+        base_url = args.base_url or ask("Model server URL (OpenAI-compatible; llama.cpp :8080/v1, Ollama :11434/v1, "
+                                        "LM Studio :1234/v1)", "http://127.0.0.1:8080/v1")
+        key_line, api_key = "", ""
+        key_path = args.api_key_file
         try:
+            if key_path:
+                api_key = cfgmod.read_secret(str(Path(key_path).expanduser().resolve()), home)
             ids = llm.list_models(base_url, api_key)
         except Exception as e:
-            if not args.api_key_file and "401" in str(e):
-                path = ask("The server needs an API key. Path to a file containing it")
-                key_line = f"api_key_file = {toml_str(str(Path(path).resolve()))}"
-                api_key = cfgmod.read_secret(str(Path(path).resolve()), home)
+            if not key_path and "401" in str(e):
+                key_path = ask("The server needs an API key. Path to a file containing it")
+                api_key = cfgmod.read_secret(str(Path(key_path).expanduser().resolve()), home)
                 ids = llm.list_models(base_url, api_key)
             else:
                 print(f"Cannot list models at {base_url}: {e}", file=sys.stderr)
                 ids = []
+        if key_path:
+            key_line = f"api_key_file = {toml_str(str(Path(key_path).expanduser().resolve()))}"
         if ids:
             print("Models on the server: " + ", ".join(ids))
         model_id = args.model or ask("Model id", ids[0] if ids else "")
@@ -369,11 +315,10 @@ def cmd_setup(args) -> int:
         context = args.context or int(ask("Context length (tokens)", "32768"))
         vision = args.vision if args.vision is not None else yes("Does it accept images?", False)
         thinking = args.thinking or ask("Reasoning switch: qwen, openai or none", "none")
-        # Sandbox
-        docker = args.docker if args.docker is not None else find_docker()
-        sandbox_on = bool(docker) and (args.yes or yes(f"Docker found ({docker}). Enable the sandbox (python/bash tools)?"))
+        docker = args.docker if args.docker is not None else ("docker" if docker_works("docker") else "")
+        sandbox_on = bool(docker) and (args.yes or yes("Docker works. Enable the Python sandbox?"))
         lines = [
-            "# lobsta configuration. Reference: lobsta/data/config.example.toml in the lobsta repository.",
+            "# lobsta configuration. Every option: lobsta/data/config.example.toml in the lobsta repository.",
             "", "[telegram]", 'token_file = "telegram-token"', "",
             f"[models.{name}]", f"base_url = {toml_str(base_url)}", f"model = {toml_str(model_id)}",
             *([key_line] if key_line else []), f"context = {context}", f"vision = {'true' if vision else 'false'}",
@@ -383,7 +328,7 @@ def cmd_setup(args) -> int:
             lines += [f"[models.{name}.thinking]", f"on = {on}", f"off = {off}"]
         lines += ["", "[sandbox]", f"enabled = {'true' if sandbox_on else 'false'}",
                   f"docker = {toml_str(docker or 'docker')}", 'image = "lobsta-sandbox:1"', "network = true", "",
-                  "[search]", 'provider = "exa"', "", "[agent]", "max_steps = 25",
+                  "[search]", 'provider = "exa"', "", "[agent]", "max_steps = 8",
                   f"default_thinking = {'true' if THINKING.get(thinking) else 'false'}", ""]
         config_file.write_text("\n".join(lines), encoding="utf-8")
         print(f"Config: written to {config_file}")
@@ -401,13 +346,17 @@ def cmd_setup(args) -> int:
 
     from lobsta.access import Access
     code = Access(home).ensure_code()
-    print("\nDone. Start with:  lobsta start")
+    print("\nDone. Run it as a background service:  lobsta service install")
+    print("      or in this terminal:              lobsta run")
     if code:
         print(f"Then send  /pair {code}  to your bot in Telegram.")
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
+    if os.name == "nt":
+        print("lobsta runs on Linux and macOS. On Windows, install it inside WSL2 (see README).", file=sys.stderr)
+        return 1
     parser = argparse.ArgumentParser(prog="lobsta", description="Self-hosted Telegram assistant for OpenAI-compatible models.")
     parser.add_argument("--home", type=Path, default=HOME, help=f"data folder (default {HOME}; env LOBSTA_HOME)")
     parser.add_argument("--version", action="version", version=f"lobsta {__version__}")
@@ -417,21 +366,29 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--base-url"), s.add_argument("--model"), s.add_argument("--name"), s.add_argument("--api-key-file")
     s.add_argument("--context", type=int), s.add_argument("--thinking", choices=list(THINKING))
     s.add_argument("--vision", action=argparse.BooleanOptionalAction, default=None)
-    s.add_argument("--docker", help='docker command prefix, e.g. "wsl docker"; "" disables the sandbox')
+    s.add_argument("--docker", help='docker command, e.g. "docker" or "sudo docker"; "" disables the sandbox')
     s.add_argument("--yes", action="store_true", help="accept defaults for yes/no questions")
-    sub.add_parser("start", help="start in the background")
-    sub.add_parser("stop", help="stop (and remove sandbox containers)")
-    sub.add_parser("status", help="show state, models, pairing code, recent log")
-    r = sub.add_parser("run", help="run in the foreground (Ctrl+C to stop)")
-    r.add_argument("--background", action="store_true", help=argparse.SUPPRESS)
+    sub.add_parser("run", help="run in the foreground (Ctrl+C stops)")
+    v = sub.add_parser("service", help="install or remove the systemd user service")
+    v.add_argument("action", choices=["install", "uninstall"])
+    for name, text in [("start", "start the service"), ("stop", "stop the service (removes sandbox containers)"),
+                       ("restart", "restart the service (after config changes)")]:
+        sub.add_parser(name, help=text)
+    sub.add_parser("status", help="state, models, pairing code, recent log")
     sub.add_parser("doctor", help="check models, Telegram, search and sandbox")
-    b = sub.add_parser("sandbox", help="manage the sandbox")
+    e = sub.add_parser("eval", help="score a model on realistic messages (lobsta/data/evals.toml)")
+    e.add_argument("--model"), e.add_argument("--thinking", action="store_true")
+    e.add_argument("--only", help="comma-separated case names")
+    b = sub.add_parser("sandbox", help="build the sandbox image or remove its containers")
     b.add_argument("action", choices=["build", "clean"])
     args = parser.parse_args(argv)
     args.home = args.home.expanduser().resolve()
+    handlers = {"setup": cmd_setup, "run": cmd_run, "service": cmd_service, "status": cmd_status,
+                "doctor": cmd_doctor, "eval": cmd_eval, "sandbox": cmd_sandbox,
+                "start": lambda a: _service_cmd("start", a), "stop": lambda a: _service_cmd("stop", a),
+                "restart": lambda a: _service_cmd("restart", a)}
     try:
-        return {"setup": cmd_setup, "start": cmd_start, "stop": cmd_stop, "status": cmd_status, "run": cmd_run,
-                "doctor": cmd_doctor, "sandbox": cmd_sandbox}[args.command](args)
+        return handlers[args.command](args)
     except ConfigError as e:
         print(f"lobsta: {e}", file=sys.stderr)
         return 1

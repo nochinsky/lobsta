@@ -137,5 +137,39 @@ class Conversations(unittest.TestCase):
             self.assertEqual(p2.read_bytes(), b"2")
 
 
+class ToolSet(unittest.TestCase):
+    def config(self, sandbox: bool, search: str = "exa"):
+        from lobsta.config import Config, Sandbox
+        return Config(home=Path("."), telegram_token="t", models={"m": Model(name="m", base_url="", model="m")},
+                      sandbox=Sandbox(enabled=sandbox), search=search)
+
+    def test_minimal_non_overlapping(self):
+        from lobsta import tools
+        self.assertEqual(list(tools.build(self.config(True))), ["web_search", "fetch", "python", "send_file"])
+        self.assertEqual(list(tools.build(self.config(False))), ["web_search", "fetch", "calc"])
+        self.assertEqual(list(tools.build(self.config(False, "none"))), ["calc"])
+
+
+class Evals(unittest.TestCase):
+    def test_cases_are_valid(self):
+        from lobsta import evals
+        cases = evals.load_cases()
+        self.assertGreaterEqual(len(cases), 10)
+        names = [c["name"] for c in cases]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertTrue(all("prompt" in c and "tools" in c for c in cases))
+
+    def test_judge(self):
+        from lobsta.evals import judge
+        ws = Path(".")
+        tools = {"web_search", "fetch", "python", "send_file"}
+        self.assertEqual(judge({"tools": []}, tools, [], "hi", ws, []), [])
+        self.assertTrue(judge({"tools": []}, tools, ["web_search"], "hi", ws, []))
+        self.assertEqual(judge({"tools": ["python", "calc"], "answer": "42"}, tools, ["python"], "it is 42", ws, []), [])
+        self.assertTrue(judge({"tools": ["python", "calc"]}, tools, [], "42", ws, []))
+        self.assertTrue(judge({"tools": ["python"], "sent": True}, tools, ["python"], "done", ws, []))
+        self.assertEqual(judge({"tools": ["calc"]}, tools, [], "x", ws, []), ["skipped: none of its tools are enabled"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-MAX_RESULT = 12_000   # characters of tool output given back to the model
+MAX_RESULT = 6_000    # characters of tool output given back to the model (small models drown in more)
 
 
 @dataclass
@@ -60,11 +60,10 @@ def call(tools: dict[str, Tool], name: str, raw_args: str, turn: Turn) -> str:
 
 
 def build(config) -> dict[str, Tool]:
-    """The tools enabled by the configuration."""
+    """The tools enabled by the configuration. Deliberately few and non-overlapping: small models
+    choose worse as the tool list grows. With the sandbox, python covers arithmetic; without it,
+    calc does."""
     from lobsta.tools import calc, sandbox, web
-    tools = [calc.TOOL]
-    if config.search != "none":
-        tools += web.tools(config)
-    if config.sandbox.enabled:
-        tools += sandbox.tools(config)
+    tools = web.tools(config) if config.search != "none" else []
+    tools += sandbox.tools(config) if config.sandbox.enabled else [calc.TOOL]
     return {t.name: t for t in tools}

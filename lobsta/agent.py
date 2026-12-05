@@ -23,10 +23,10 @@ Today is {date}. Model: {model}.
 TOOL_NOTES = {
     "web_search": "- For anything current or checkable, use web_search first and cite sources as links; use fetch to read "
                   "pages when highlights are not enough. If sources disagree or search fails, say so.",
-    "calc": "- Use calc for arithmetic instead of computing in your head.",
-    "python": "- You have a Linux sandbox with a persistent /workspace for this conversation: python and bash for "
-              "data, files, charts and longer computations. Files the user sends are in /workspace. Use send_file "
-              "to give the user files you create.",
+    "calc": "- Calculate with calc, never in your head: percentages, interest, conversions, anything beyond single-digit arithmetic.",
+    "python": "- Calculate with python, never in your head: percentages, interest, conversions, statistics, anything "
+              "beyond single-digit arithmetic. Also use it for data, files and charts (a Linux sandbox; /workspace "
+              "persists for this conversation and holds files the user sends). send_file gives the user files you create.",
 }
 
 OLD_TOOL_RESULT = 2000   # characters kept from tool results of earlier turns
@@ -100,6 +100,7 @@ def run(config: Config, model: Model, conv: Conversation, tools: dict, turn: too
         request_box: list, status: Callable[[str], None]) -> str:
     """Process the conversation's latest user message; returns the final answer text."""
     schemas = [t.schema() for t in tools.values()]
+    seen: dict[str, int] = {}   # identical calls in this turn: small models can loop on them
     for step in range(config.max_steps):
         if turn.cancelled.is_set():
             raise llm.Cancelled()
@@ -127,8 +128,14 @@ def run(config: Config, model: Model, conv: Conversation, tools: dict, turn: too
                 label = tool.label(json.loads(raw)) if tool else ""
             except Exception:
                 label = ""
-            status(label or f"🔧 {name}")
-            conv.append({"role": "tool", "tool_call_id": call["id"], "content": toolbox.call(tools, name, raw, turn)})
+            key = f"{name}:{raw}"
+            seen[key] = seen.get(key, 0) + 1
+            if seen[key] > 1:
+                result = "Error: you already made this exact call in this turn; use its result, try something different, or answer."
+            else:
+                status(label or f"🔧 {name}")
+                result = toolbox.call(tools, name, raw, turn)
+            conv.append({"role": "tool", "tool_call_id": call["id"], "content": result})
     conv.append({"role": "user", "content": "[system: step limit reached; summarize what you found so far]"})
     request = llm.Request()
     request_box[:] = [request]

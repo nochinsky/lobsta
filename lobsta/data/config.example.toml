@@ -30,15 +30,15 @@ off = { chat_template_kwargs = { enable_thinking = false } }
 # context = 400000
 # vision = true
 
-# ---- Sandbox: python and bash tools in a Docker container per conversation ----
+# ---- Sandbox: the python tool runs in a Docker container per conversation ----
 [sandbox]
 enabled = true
-docker = "docker"                      # command prefix; Windows with Docker inside WSL: "wsl docker"
+docker = "docker"                      # command used to call Docker, e.g. "sudo docker" or "podman"
 image = "lobsta-sandbox:1"             # built by: lobsta sandbox build
 network = true                         # internet inside the sandbox (pip install, downloads)
 memory = "2g"
 cpus = 2
-timeout = 120                          # seconds per command
+timeout = 120                          # seconds per python call
 idle_minutes = 15                      # remove idle containers (workspace files stay)
 
 # ---- Web search and page reading ----
@@ -47,5 +47,5 @@ provider = "exa"                       # Exa's free MCP endpoint (no key); "none
 # exa_api_key_file = "exa-key"         # optional: higher rate limits
 
 [agent]
-max_steps = 25                         # tool calls per message before it must answer
+max_steps = 8                          # model calls per message before it must answer
 default_thinking = true                # /think state for new chats

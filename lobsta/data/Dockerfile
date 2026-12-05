@@ -1,4 +1,4 @@
-# lobsta sandbox: the Linux environment the model's python and bash tools run in.
+# lobsta sandbox: the Linux environment the model's python tool runs in.
 # Build: lobsta sandbox build   (tag from config.toml, default lobsta-sandbox:1)
 FROM python:3.13-slim
 

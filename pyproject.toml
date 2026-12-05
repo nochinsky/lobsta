@@ -10,6 +10,7 @@ readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
 dependencies = []   # standard library only
+classifiers = ["Operating System :: POSIX :: Linux", "Operating System :: MacOS", "Programming Language :: Python :: 3"]
 
 [project.scripts]
 lobsta = "lobsta.cli:main"

@@ -1,24 +1,23 @@
-"""python, bash and send_file, run in a Docker container per conversation.
+"""python and send_file, run in a Docker container per conversation.
 
 The container sees only the conversation's workspace folder (mounted at /workspace); files
 persist there, the container itself is disposable: it is removed after `idle_minutes` and
-recreated on the next command. Each python/bash call is a fresh process (state lives in files).
+recreated on the next call. Each python call is a fresh process (state lives in files).
+Shell commands, when really needed, run from Python via subprocess.
 """
 from __future__ import annotations
 
-import os
 import re
 import shlex
 import subprocess
 import threading
 import time
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 
 from lobsta.config import DATA, Sandbox as SandboxConfig
 from lobsta.tools import Tool, Turn
 
 LABEL = "lobsta.sandbox"
-NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 class SandboxError(Exception):
@@ -28,45 +27,32 @@ class SandboxError(Exception):
 class Sandbox:
     def __init__(self, cfg: SandboxConfig):
         self.cfg = cfg
-        self.prefix = shlex.split(cfg.docker, posix=os.name != "nt")
-        self.via_wsl = Path(self.prefix[0]).stem.lower() == "wsl"
+        self.prefix = shlex.split(cfg.docker)
         self.last_used: dict[str, float] = {}
         self.lock = threading.Lock()
 
-    # ---- docker plumbing ----
-    def docker(self, *args: str, stdin: str | None = None, timeout: float | None = 60) -> subprocess.CompletedProcess:
+    def docker(self, *args: str, timeout: float | None = 60) -> subprocess.CompletedProcess:
         try:
-            return subprocess.run([*self.prefix, *args], input=stdin.encode() if stdin is not None else None,
-                                  capture_output=True, timeout=timeout, creationflags=NO_WINDOW)
+            return subprocess.run([*self.prefix, *args], capture_output=True, timeout=timeout)
         except FileNotFoundError:
             raise SandboxError(f"docker command not found: {self.cfg.docker!r}") from None
-
-    def host_path(self, path: Path) -> str:
-        """Path as the Docker daemon sees it (C:\\x -> /mnt/c/x when Docker runs inside WSL)."""
-        p = str(path.resolve())
-        if self.via_wsl and re.match(r"^[A-Za-z]:\\", p):
-            w = PureWindowsPath(p)
-            return f"/mnt/{w.drive[0].lower()}/" + "/".join(w.parts[1:])
-        return p
 
     def check(self) -> str:
         """'' if usable, otherwise what is wrong."""
         try:
-            r = self.docker("version", "--format", "{{.Server.Version}}", timeout=90)
+            r = self.docker("version", "--format", "{{.Server.Version}}", timeout=60)
         except (SandboxError, subprocess.TimeoutExpired) as e:
             return str(e) or "docker did not answer"
         if r.returncode:
-            return f"Docker is not running ({r.stderr.decode(errors='replace').strip()[:200]})"
+            return f"Docker is not usable: {r.stderr.decode(errors='replace').strip()[:200]}"
         if self.docker("image", "inspect", self.cfg.image).returncode:
             return f"sandbox image {self.cfg.image} is missing; run: lobsta sandbox build"
         return ""
 
     def build(self) -> int:
         """Build the sandbox image from lobsta/data/Dockerfile (streams output)."""
-        context = self.host_path(DATA)
-        return subprocess.call([*self.prefix, "build", "-t", self.cfg.image, "-f", f"{context}/Dockerfile", context])
+        return subprocess.call([*self.prefix, "build", "-t", self.cfg.image, str(DATA)])
 
-    # ---- containers ----
     @staticmethod
     def name(key: str) -> str:
         return "lobsta-" + re.sub(r"[^a-zA-Z0-9_.-]", "-", key)
@@ -80,37 +66,35 @@ class Sandbox:
                 return name
             self.docker("rm", "-f", name)
             c = self.cfg
-            args = ["run", "-d", "--name", name, "--label", f"{LABEL}=1", "--init",
-                    "--memory", c.memory, "--cpus", str(c.cpus), "--pids-limit", "512",
-                    "--security-opt", "no-new-privileges", "-v", f"{self.host_path(workspace)}:/workspace",
-                    "-w", "/workspace", *([] if c.network else ["--network", "none"]), c.image, "sleep", "infinity"]
-            r = self.docker(*args, timeout=120)
+            r = self.docker(
+                "run", "-d", "--name", name, "--label", f"{LABEL}=1", "--init",
+                "--memory", c.memory, "--cpus", str(c.cpus), "--pids-limit", "512",
+                "--security-opt", "no-new-privileges", "-v", f"{workspace.resolve()}:/workspace", "-w", "/workspace",
+                *([] if c.network else ["--network", "none"]), c.image, "sleep", "infinity", timeout=120)
             if r.returncode:
                 raise SandboxError(f"cannot start sandbox: {r.stderr.decode(errors='replace').strip()[:300]}")
             return name
 
-    def exec(self, key: str, workspace: Path, argv: list[str], stdin: str | None, turn: Turn | None = None) -> str:
+    def run_python(self, key: str, workspace: Path, code: str, turn: Turn | None = None) -> str:
         name = self.ensure(key, workspace)
         self.last_used[key] = time.time()
         t = self.cfg.timeout
-        cmd = [*self.prefix, "exec", "-i", name, "timeout", "-k", "5", str(t), *argv]
-        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                creationflags=NO_WINDOW)
+        proc = subprocess.Popen([*self.prefix, "exec", "-i", name, "timeout", "-k", "5", str(t), "python", "-"],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if turn:
             turn.on_cancel.append(lambda: self.docker("exec", name, "pkill", "-f", "timeout -k 5"))
         try:
-            out, _ = proc.communicate(stdin.encode() if stdin is not None else None, timeout=t + 30)
+            out, _ = proc.communicate(code.encode(), timeout=t + 30)
         except subprocess.TimeoutExpired:
             proc.kill()
             out, _ = proc.communicate()
         self.last_used[key] = time.time()
         text = out.decode("utf-8", errors="replace").rstrip()
-        code = proc.returncode
-        if code == 124:
+        if proc.returncode == 124:
             text += f"\n[timed out after {t}s]"
-        elif code:
-            text += f"\n[exit code {code}]"
-        return text or "(no output)"
+        elif proc.returncode:
+            text += f"\n[exit code {proc.returncode}]"
+        return text or "(no output — print() what you want to see)"
 
     def remove(self, key: str):
         self.last_used.pop(key, None)
@@ -123,8 +107,7 @@ class Sandbox:
                 self.remove(key)
 
     def remove_all(self):
-        r = self.docker("ps", "-aq", "--filter", f"label={LABEL}")
-        ids = r.stdout.decode().split()
+        ids = self.docker("ps", "-aq", "--filter", f"label={LABEL}").stdout.decode().split()
         if ids:
             self.docker("rm", "-f", *ids)
         self.last_used.clear()
@@ -144,10 +127,7 @@ def tools(config) -> list[Tool]:
     box = get(config.sandbox)
 
     def python(args, turn: Turn):
-        return box.exec(turn.sandbox_key, turn.workspace, ["python", "-"], str(args.get("code", "")), turn)
-
-    def bash(args, turn: Turn):
-        return box.exec(turn.sandbox_key, turn.workspace, ["bash", "-lc", str(args.get("command", ""))], None, turn)
+        return box.run_python(turn.sandbox_key, turn.workspace, str(args.get("code", "")), turn)
 
     def send_file(args, turn: Turn):
         rel = str(args.get("path", "")).removeprefix("/workspace/").lstrip("/")
@@ -159,25 +139,21 @@ def tools(config) -> list[Tool]:
         turn.send_file(path, str(args.get("caption", ""))[:1000])
         return f"Sent {path.name} to the user."
 
-    net = "has internet access" if config.sandbox.network else "has no internet access"
+    net = "" if config.sandbox.network else " No internet access."
     first = lambda s: str(s).strip().split("\n")[0][:90]
     return [
         Tool("python",
-             f"Run a Python 3 script in this conversation's Linux sandbox (cwd /workspace, {net}). numpy, pandas, "
-             "matplotlib, sympy, scipy, requests and openpyxl are installed. Print results; each call is a fresh "
-             "process, so save anything you need later to files in /workspace. Save charts as PNG and send them "
-             "with send_file.",
-             {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]},
+             "Run Python 3 code and get its printed output. Use it for arithmetic, data analysis, files and charts. "
+             "Runs in a Linux sandbox, working directory /workspace (files the user sent are there; files you write "
+             f"persist). numpy, pandas, matplotlib, scipy, sympy, requests and openpyxl are installed.{net} Each call "
+             "is a fresh process: print() results and save anything needed later to files.",
+             {"type": "object", "properties": {"code": {"type": "string", "description": "Python 3 source"}},
+              "required": ["code"]},
              python, lambda a: f"🐍 {first(a.get('code', ''))}"),
-        Tool("bash",
-             f"Run a shell command in this conversation's Linux sandbox (Debian, cwd /workspace, {net}). "
-             "Files the user sends are saved in /workspace.",
-             {"type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]},
-             bash, lambda a: f"💻 {first(a.get('command', ''))}"),
         Tool("send_file",
-             "Send a file from /workspace to the user in Telegram (images are shown as photos).",
+             "Send a file from /workspace to the user (images appear as photos). Use it for charts and files you made.",
              {"type": "object", "properties": {
-                 "path": {"type": "string", "description": "Path relative to /workspace"},
+                 "path": {"type": "string", "description": "Path inside /workspace, e.g. chart.png"},
                  "caption": {"type": "string"}}, "required": ["path"]},
              send_file, lambda a: f"📎 {a.get('path', '')}"),
     ]

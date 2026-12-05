@@ -1,50 +1,54 @@
 # lobsta 🦞
 
-A small, self-hosted AI assistant you talk to on **Telegram**. It runs on your own machine, works
-with **any OpenAI-compatible model** (llama.cpp, Ollama, LM Studio, vLLM, OpenRouter, OpenAI…),
-searches the web, and gives every conversation its own **folder and Linux sandbox** where it can
-run Python and shell commands, read the files you send it and send files back.
+A small, self-hosted AI assistant you talk to on **Telegram**. It works with **any
+OpenAI-compatible model** (llama.cpp, Ollama, LM Studio, vLLM, OpenRouter, OpenAI…), searches the
+web, and gives every conversation its own **folder and Python sandbox**, so it can calculate
+exactly, analyse files you send, and send back charts and files.
 
 ```
  Telegram ──► lobsta ──► your model server (any OpenAI-compatible API, one or many models)
                 │
-                ├── web_search, fetch      Exa (free, no key)
-                ├── calc                   exact arithmetic
-                └── python, bash, send_file   Docker container per conversation
-                                           └── chats/<chat>/<conversation>/workspace  ⇄  /workspace
+                ├── web_search, fetch   Exa (free, no key)
+                └── python, send_file   Docker container per conversation
+                                        └── chats/<chat>/<conversation>/workspace  ⇄  /workspace
 ```
 
-- **Small and readable:** ~1,800 lines of Python, **standard library only** — no dependencies to install.
-- **Plain files:** config is one TOML file; conversations are JSONL; workspaces are normal folders.
-- **Private by default:** nothing listens for incoming connections (Telegram long polling); only
-  paired accounts are answered.
-- **Bring your own models:** add as many as you like; `/model` switches per chat.
+- **Made for conversation, not autonomy.** Four tools that don't overlap, short tool output, a
+  loop guard and a step limit — so small local models cope too. `lobsta eval` measures it.
+- **Small and readable:** ~1,800 lines of Python, **standard library only**.
+- **Plain files:** one TOML config; conversations are JSONL; workspaces are normal folders.
+- **Private by default:** nothing listens for incoming connections (Telegram long polling);
+  only paired accounts are answered; model code runs only in Docker.
+- **Unix-y:** runs as a systemd user service; logs go to the journal.
+
+Runs on **Linux** (and **Windows via WSL2** — see [docs/wsl.md](docs/wsl.md)); macOS works in the
+foreground (`lobsta run`).
 
 ## Quick start
 
-Requirements: Python 3.11+, a Telegram bot token from [@BotFather](https://t.me/BotFather), an
-OpenAI-compatible model server, and (optional, for python/bash) Docker.
+Requirements: Python 3.11+, Docker (for the Python sandbox), a Telegram bot token from
+[@BotFather](https://t.me/BotFather), and an OpenAI-compatible model server.
 
 ```sh
-git clone https://github.com/nochinsky/lobsta.git
-cd lobsta
-python -m lobsta setup      # token, model server, sandbox image — asks step by step
-python -m lobsta start      # runs in the background
+git clone https://github.com/nochinsky/lobsta.git && cd lobsta
+python3 -m lobsta setup             # token, model server, sandbox image — step by step
+python3 -m lobsta service install   # systemd user service: starts now and at boot
 ```
 
-Then send `/pair CODE` (printed by setup/start) to your bot. That's it.
-
-On Windows you can use `lobsta.cmd` from the repository folder instead of `python -m lobsta`.
+Then send `/pair CODE` (printed by setup) to your bot. Tip: `alias lobsta="python3 -m lobsta"`
+(run from the repository folder), or `pipx install .` for a `lobsta` command.
 
 ## Commands
 
 | On your computer | |
 |---|---|
 | `lobsta setup` | Interactive setup; safe to re-run (keeps existing token and config) |
-| `lobsta start` / `stop` | Run in the background / stop (also removes sandbox containers) |
-| `lobsta status` | Running?, models, pairing code, recent log |
-| `lobsta run` | Run in the foreground (Ctrl+C stops) |
+| `lobsta service install` / `uninstall` | systemd user service (enabled at boot) |
+| `lobsta start` / `stop` / `restart` | Control the service; restart after editing the config |
+| `lobsta status` | State, models, pairing code, recent log |
+| `lobsta run` | Run in the foreground (what the service runs) |
 | `lobsta doctor` | Check every model, Telegram, search and the sandbox |
+| `lobsta eval [--model NAME] [--thinking]` | Score a model on realistic messages |
 | `lobsta sandbox build` / `clean` | Build the sandbox image / remove all sandbox containers |
 
 | In Telegram | |
@@ -58,21 +62,22 @@ On Windows you can use `lobsta.cmd` from the repository folder instead of `pytho
 | `/status` | Model, conversation, tools |
 | `/pair new` | One-time code to let another Telegram account in |
 
-## Configuration
+## Tools
 
-Everything lives in **`~/.lobsta/`** (override with `LOBSTA_HOME` or `--home`):
+| Tool | When the model uses it |
+|---|---|
+| `web_search` | Anything current or checkable |
+| `fetch` | Reading a page or document |
+| `python` | Calculations, data, files, charts — in the conversation's sandbox |
+| `send_file` | Sending a file it made back to you |
 
-```
-~/.lobsta/
-├── config.toml        models, sandbox, search  — documented in lobsta/data/config.example.toml
-├── telegram-token     the bot token (private)
-├── allowed-users      Telegram user IDs allowed in (written by /pair)
-├── system.md          optional: your own system prompt ({date}, {model}, {tool_notes})
-├── chats/<chat>/<conversation>/history.jsonl, workspace/
-└── logs/lobsta.log
-```
+Without Docker the sandbox tools are replaced by `calc` (exact arithmetic, no code execution).
+There is deliberately no separate shell tool: it would overlap with Python, and overlapping
+tools are where smaller models choose wrong. Python can still run commands via `subprocess`.
 
-Adding a model is one table in `config.toml`:
+## Models and evaluation
+
+Add models in `~/.lobsta/config.toml` (all options: [`lobsta/data/config.example.toml`](lobsta/data/config.example.toml)):
 
 ```toml
 [models.llama]
@@ -81,32 +86,48 @@ model = "llama4:16b"
 context = 32768
 ```
 
-Edit the config, then `lobsta stop` and `lobsta start`.
+Before relying on a new model, run `lobsta eval --model llama`. It sends 13 realistic messages
+(chat that needs no tools, arithmetic, current events, reading a page, charts, files) and checks
+that the model picks the right tool — or none — and gets the answer right. Cases live in
+[`lobsta/data/evals.toml`](lobsta/data/evals.toml); add your own.
+
+Qwen4-35B-A3B on llama.cpp: 13/13 with reasoning on, ~10 s per case.
+
+## Configuration and data
+
+Everything lives in **`~/.lobsta/`** (override with `LOBSTA_HOME` or `--home`):
+
+```
+~/.lobsta/
+├── config.toml        models, sandbox, search
+├── telegram-token     the bot token (private)
+├── allowed-users      Telegram user IDs allowed in (written by /pair)
+├── system.md          optional: your own system prompt ({date}, {model}, {tool_notes})
+└── chats/<chat>/<conversation>/history.jsonl, workspace/
+```
+
+Logs: `journalctl --user -u lobsta` (or the terminal, with `lobsta run`).
 
 ## Security
 
-- **Sandbox:** python/bash run in a Docker container that sees only that conversation's
-  workspace, with memory/CPU/process limits and `no-new-privileges`. It has internet access by
-  default (`network = false` disables it). Containers are removed when idle; files stay.
-  lobsta never runs model-generated code on the host. Without Docker, those tools are off.
-- **Access:** only paired Telegram accounts, private chats only. Your Telegram account is the
-  key to the bot: turn on Telegram two-step verification.
-- **Privacy:** Telegram bot chats are not end-to-end encrypted. Web searches and page reads go
-  through Exa (it sees queries and URLs, not your IP). Everything else stays on your machine
-  unless your model server is a cloud API.
-- Details: [docs/security.md](docs/security.md).
+Model-generated code runs only in a Docker container that sees only that conversation's
+workspace (memory/CPU/process limits, `no-new-privileges`, timeouts; internet on by default,
+`network = false` turns it off). Only paired Telegram accounts in private chats are answered —
+use Telegram two-step verification. Bot chats are not end-to-end encrypted; Exa sees searches.
+Details: [docs/security.md](docs/security.md).
 
 ## Docs
 
-- [docs/architecture.md](docs/architecture.md) — how it works, design decisions
+- [docs/architecture.md](docs/architecture.md) — how it works, harness design, decisions
 - [docs/security.md](docs/security.md) — threat model, sandbox, what leaves the machine
+- [docs/wsl.md](docs/wsl.md) — Windows: lobsta in WSL2, model server on Windows
 - [AGENTS.md](AGENTS.md) — for coding agents working on lobsta
 
 ## Development
 
 ```sh
-python -m unittest discover -s tests -t .   # unit tests, no network
-python scripts/live_check.py [--thinking]   # end to end with your real config (no Telegram)
+python3 -m unittest discover -s tests -t .   # unit tests, no network
+python3 -m lobsta eval                       # end to end with your real config (no Telegram)
 ```
 
 MIT licensed. Inspired by [Hermes Agent](https://github.com/NousResearch/hermes-agent) and

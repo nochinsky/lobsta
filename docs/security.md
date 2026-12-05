@@ -16,9 +16,9 @@
 
 | Tool | Reach |
 |---|---|
-| `calc` | Pure arithmetic, evaluated without code execution |
 | `web_search`, `fetch` | Requests to Exa (and, if Exa cannot read a page, a direct HTTP GET from your machine) |
-| `python`, `bash` | Inside the conversation's container only |
+| `python` | Inside the conversation's container only |
+| `calc` (no sandbox) | Pure arithmetic, evaluated without code execution |
 | `send_file` | Files in that conversation's workspace, to the same chat |
 
 The sandbox container:
@@ -47,5 +47,5 @@ based on web content accordingly.
 ## On disk
 
 `~/.lobsta` holds the token, allowed IDs, conversations and uploaded files in plain text.
-Protect it like your home folder. Logs redact the token and API keys; they contain Telegram user
-IDs, timings and tool names, not message text.
+Protect it like your home folder (setup makes it `700`). Logs (the systemd journal) redact the
+token and API keys; they contain Telegram user IDs, timings and tool names, not message text.

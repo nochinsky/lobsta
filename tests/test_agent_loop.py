@@ -35,7 +35,47 @@ class FakeModel(BaseHTTPRequestHandler):
         pass
 
 
+class LoopingModel(BaseHTTPRequestHandler):
+    """Repeats the same tool call until told it is a duplicate, then answers."""
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        results = [m["content"] for m in body["messages"] if m["role"] == "tool"]
+        if any("already made this exact call" in r for r in results):
+            msg = {"role": "assistant", "content": "done"}
+        else:
+            msg = {"role": "assistant", "content": None, "tool_calls": [
+                {"id": f"c{len(results)}", "type": "function", "function": {"name": "calc", "arguments": '{"expression": "1+1"}'}}]}
+        data = json.dumps({"choices": [{"message": msg}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
 class AgentLoop(unittest.TestCase):
+    def test_repeated_call_is_not_rerun(self):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), LoopingModel)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                model = Model(name="m", base_url=f"http://127.0.0.1:{server.server_port}/v1", model="m")
+                config = Config(home=Path(d), telegram_token="t", models={"m": model},
+                                sandbox=Sandbox(enabled=False), search="none")
+                conv = Chat(Path(d) / "chats", 1).conversation()
+                conv.append({"role": "user", "content": "loop"})
+                turn = toolbox.Turn(chat_id=1, workspace=conv.workspace, sandbox_key="1")
+                statuses = []
+                answer = agent.run(config, model, conv, toolbox.build(config), turn, False, [], statuses.append)
+                self.assertEqual(answer, "done")
+                self.assertEqual(len(statuses), 1, "the duplicate call must not run the tool again")
+        finally:
+            server.shutdown()
+            server.server_close()
+
     def test_tool_round_trip(self):
         server = ThreadingHTTPServer(("127.0.0.1", 0), FakeModel)
         threading.Thread(target=server.serve_forever, daemon=True).start()

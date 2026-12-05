@@ -1,0 +1,137 @@
+"""The Telegram bot end to end with a fake Telegram client and a fake model server."""
+import tempfile
+import threading
+import time
+import unittest
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+from lobsta.bot import Bot
+from lobsta.config import Config, Model, Sandbox
+from tests.test_agent_loop import FakeModel
+
+USER, STRANGER = 111, 222
+
+
+class FakeTelegram:
+    def __init__(self):
+        self.sent: list[tuple[int, str]] = []
+        self.calls: list[str] = []
+
+    def send(self, chat_id, text):
+        self.sent.append((chat_id, text))
+
+    def call(self, method, _timeout=30, **params):
+        self.calls.append(method)
+        return {"message_id": len(self.calls), "username": "testbot"}
+
+    quiet = call
+
+    def download(self, file_id, max_bytes=0):
+        return b"\xff\xd8fake-jpeg"
+
+    def send_file(self, chat_id, path, caption=""):
+        self.sent.append((chat_id, f"[file {path.name}]"))
+
+    def wait_for(self, predicate, timeout=10):
+        end = time.time() + timeout
+        while time.time() < end:
+            if any(predicate(text) for _, text in self.sent):
+                return True
+            time.sleep(0.05)
+        return False
+
+
+def message(user, text=None, **extra):
+    return {"update_id": 1, "message": {"message_id": 5, "from": {"id": user}, "chat": {"id": user, "type": "private"},
+                                        **({"text": text} if text is not None else {}), **extra}}
+
+
+class BotFlow(unittest.TestCase):
+    def setUp(self):
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), FakeModel)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.tmp = tempfile.TemporaryDirectory()
+        home = Path(self.tmp.name)
+        model = Model(name="fake", base_url=f"http://127.0.0.1:{self.server.server_port}/v1", model="fake-1")
+        other = Model(name="other", base_url="http://127.0.0.1:9", model="x")
+        self.config = Config(home=home, telegram_token="123:secret", models={"fake": model, "other": other},
+                             sandbox=Sandbox(enabled=False), search="none")
+        self.bot = Bot(self.config)
+        self.tg = self.bot.tg = FakeTelegram()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.tmp.cleanup()
+
+    def deliver(self, update):
+        self.bot.update(update, self.bot.access.allowed())
+
+    def pair(self):
+        code = self.bot.access.ensure_code()
+        self.deliver(message(USER, f"/pair {code}"))
+
+    def test_strangers_are_ignored_and_pairing_works(self):
+        code = self.bot.access.ensure_code()
+        self.deliver(message(STRANGER, "hello"))
+        self.deliver(message(STRANGER, "/pair WRONGCOD"))
+        self.assertEqual(self.tg.sent, [])
+        self.deliver(message(USER, f"/pair {code}"))
+        self.assertTrue(self.tg.sent and self.tg.sent[0][1].startswith("Paired."))
+        self.assertEqual(self.bot.access.allowed(), {str(USER)})
+
+    def test_groups_are_ignored(self):
+        self.pair()
+        before = len(self.tg.sent)
+        update = message(USER, "hi")
+        update["message"]["chat"]["type"] = "group"
+        self.deliver(update)
+        self.assertEqual(len(self.tg.sent), before)
+
+    def test_question_is_answered_with_a_tool(self):
+        self.pair()
+        self.deliver(message(USER, "what is 6*7?"))
+        self.assertTrue(self.tg.wait_for(lambda t: t == "The answer is 42."), self.tg.sent)
+        self.assertIn("sendChatAction", self.tg.calls)
+        conv = self.bot.workers[USER].chat.conversation()
+        self.assertEqual([m["role"] for m in conv.messages], ["user", "assistant", "tool", "assistant"])
+
+    def test_commands(self):
+        self.pair()
+        for text in ["/model", "/model other", "/think off", "/status", "/files", "/help"]:
+            self.deliver(message(USER, text))
+        replies = [t for _, t in self.tg.sent[1:]]
+        self.assertIn("▶ `fake`", replies[0])
+        self.assertEqual(replies[1], "Model: **other**.")
+        self.assertEqual(replies[2], "Reasoning off (fast).")
+        self.assertIn("Model: **other** · reasoning off", replies[3])
+        self.assertEqual(replies[4], "No files in this conversation yet.")
+        self.assertIn("/new", replies[5])
+        state = self.bot.workers[USER].chat.state
+        self.assertEqual((state["model"], state["thinking"]), ("other", False))
+
+    def test_new_conversation(self):
+        self.pair()
+        first = self.bot.worker(USER).chat.conversation().id
+        time.sleep(1.1)  # conversation ids have one-second resolution
+        self.deliver(message(USER, "/new"))
+        self.assertTrue(self.tg.wait_for(lambda t: t.startswith("New conversation")))
+        self.assertNotEqual(self.bot.workers[USER].chat.conversation().id, first)
+
+    def test_photo_is_saved_and_passed_on(self):
+        self.pair()
+        self.deliver(message(USER, caption="what is 6*7?", photo=[{"file_id": "a"}, {"file_id": "b"}]))
+        self.assertTrue(self.tg.wait_for(lambda t: t == "The answer is 42."))
+        conv = self.bot.workers[USER].chat.conversation()
+        parts = conv.messages[0]["content"]
+        self.assertEqual(parts[0], {"type": "text", "text": "what is 6*7?"})
+        self.assertEqual(parts[1], {"type": "image_file", "path": "workspace/photo-5.jpg"})
+        self.assertTrue((conv.workspace / "photo-5.jpg").exists())
+
+    def test_secrets_are_redacted(self):
+        self.assertEqual(self.bot.redact("token 123:secret here"), "token <redacted> here")
+
+
+if __name__ == "__main__":
+    unittest.main()

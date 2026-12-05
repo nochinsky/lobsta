@@ -58,7 +58,7 @@ class Config:
     sandbox: Sandbox
     search: str = "exa"
     exa_api_key: str = ""
-    max_steps: int = 25
+    max_steps: int = 8
     default_thinking: bool = True
 
     @property
@@ -132,5 +132,5 @@ def load(home: Path = HOME) -> Config:
     return Config(
         home=home, telegram_token=token, models=models, sandbox=sandbox,
         search=search.get("provider", "exa"), exa_api_key=read_secret(search.get("exa_api_key_file"), home),
-        max_steps=int(agent.get("max_steps", 25)), default_thinking=bool(agent.get("default_thinking", True)),
+        max_steps=int(agent.get("max_steps", 8)), default_thinking=bool(agent.get("default_thinking", True)),
     )

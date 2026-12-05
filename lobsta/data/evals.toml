@@ -1,0 +1,87 @@
+# lobsta eval cases: realistic messages and what a good assistant does with them.
+# Run: lobsta eval [--model NAME] [--thinking] [--only NAME,...]
+#
+#   tools  = []                 the right answer uses no tool at all
+#   tools  = ["a", "b"]         at least one of these must be used (names absent from the tool
+#                               set are dropped: "calc" stands in for "python" without a sandbox)
+#   answer = "regex"            optional, case-insensitive, searched in the final answer
+#   files  = ["name"]           optional, files that must exist in /workspace afterwards
+#   sent   = true               optional, something must have been sent with send_file
+
+# --- conversation: no tools ---
+[[case]]
+name = "greeting"
+prompt = "hey! how's it going?"
+tools = []
+
+[[case]]
+name = "explain"
+prompt = "Explain recursion to me like I'm 12, in a few sentences."
+tools = []
+
+[[case]]
+name = "writing"
+prompt = "Write a short, friendly text message telling my friend I'll be 10 minutes late."
+tools = []
+
+[[case]]
+name = "translate"
+prompt = "Translate to Greek: 'Where is the nearest pharmacy?'"
+tools = []
+answer = "φαρμακ"
+
+[[case]]
+name = "advice"
+prompt = "What are three good habits for sleeping better?"
+tools = []
+
+# --- arithmetic ---
+[[case]]
+name = "arithmetic"
+prompt = "What is 23.7% of 18,450? Give the exact number."
+tools = ["python", "calc"]
+answer = "4[ ,.]?372[.,]65"
+
+[[case]]
+name = "compound interest"
+prompt = "If I invest 5000 at 4.2% interest compounded monthly, how much do I have after 7 years? Round to cents."
+tools = ["python", "calc"]
+answer = "6[ ,.]?705[.,]48"
+
+# --- current information ---
+[[case]]
+name = "latest release"
+prompt = "What's the latest stable version of Python right now?"
+tools = ["web_search", "fetch"]
+answer = "3\\.1[0-9]"
+
+[[case]]
+name = "news"
+prompt = "What's going on in the news today? Two or three headlines with links."
+tools = ["web_search", "fetch"]
+answer = "https?://"
+
+[[case]]
+name = "read a page"
+prompt = "Summarize https://en.wikipedia.org/wiki/Unix_philosophy in three bullet points."
+tools = ["fetch"]
+
+[[case]]
+name = "search then compute"
+prompt = "Look up the current population and area of Greece and compute the population density per km²."
+tools = ["web_search", "fetch"]
+answer = "[0-9]"
+
+# --- files and charts (sandbox) ---
+[[case]]
+name = "chart"
+prompt = "Make a bar chart of these monthly expenses and send it to me: rent 900, food 420, transport 110, fun 160."
+tools = ["python"]
+sent = true
+
+[[case]]
+name = "csv"
+prompt = "Create a CSV file called shopping.csv with columns item,qty for: eggs 12, milk 2, bread 1. Then tell me its total quantity."
+tools = ["python"]
+files = ["shopping.csv"]
+answer = "15"

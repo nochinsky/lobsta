@@ -82,7 +82,7 @@ def direct_fetch(url: str, max_chars: int) -> str:
         raw = r.read(3_000_000)
         charset = r.headers.get_content_charset() or "utf-8"
     if not kind.startswith("text/") and kind not in ("application/json", "application/xml", "application/xhtml+xml"):
-        raise ValueError(f"{kind} is not text; download it with bash in the sandbox instead")
+        raise ValueError(f"{kind} is not text; download it with python in the sandbox instead")
     text = raw.decode(charset, errors="replace")
     return (html_to_text(text) if "html" in kind else text)[:max_chars]
 
