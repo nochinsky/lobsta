@@ -92,7 +92,9 @@ def cmd_run(args) -> int:
     if config.sandbox.enabled:
         problem = sandbox.get(config.sandbox).check()
         sandbox_ok = not problem
-        print(f"  sandbox   {OK} python" if sandbox_ok else f"  sandbox   {WARN} {problem} — using calc instead of python")
+        runtime = sandbox.get(config.sandbox).runtime
+        print(f"  sandbox   {OK} python ({runtime})" if sandbox_ok
+              else f"  sandbox   {WARN} {problem} — using calc instead of python")
     if code := Access(home).ensure_code():
         print(f"  pairing   send  /pair {code}  to @{bot_name} in Telegram")
     print("Ready. Messages show up below; Ctrl+C stops.\n")
@@ -163,7 +165,7 @@ def cmd_doctor(args) -> int:
             line(False, f"search ({config.search.provider})", str(e))
     if config.sandbox.enabled:
         problem = sandbox.get(config.sandbox).check()
-        line(not problem, "sandbox", problem or f"{config.sandbox.image} ready")
+        line(not problem, "sandbox", problem or f"{config.sandbox.image} ready ({sandbox.get(config.sandbox).runtime})")
     print("\nAll good." if not problems else f"\n{problems} problem(s).")
     return 1 if problems else 0
 
@@ -219,7 +221,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--home", type=Path, default=HOME, help=f"data folder (default {HOME}; env LOBSTA_HOME)")
     parser.add_argument("--version", action="version", version=f"lobsta {__version__}")
     sub = parser.add_subparsers(dest="command", metavar="command")
-    s = sub.add_parser("setup", help="configure Telegram, models, search and the sandbox")
+    s = sub.add_parser("setup", help="configure Telegram, a model and the sandbox")
     s.add_argument("--token-file", help=argparse.SUPPRESS)
     for flag in ("--base-url", "--model", "--name", "--api-key-file"):
         s.add_argument(flag, help=argparse.SUPPRESS)

@@ -1,4 +1,5 @@
-"""python and send_file, run in a Docker container per conversation.
+"""python and send_file, run in a container per conversation: Podman (rootless, no daemon) if
+it is installed, otherwise Docker; `docker` in the config picks one explicitly.
 
 The container sees only the conversation's workspace folder (mounted at /workspace); files
 persist there, the container itself is disposable: it is removed after `idle_minutes` and
@@ -10,6 +11,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import threading
 import time
@@ -28,10 +30,17 @@ class SandboxError(Exception):
     pass
 
 
+def runtime_command(configured: str = "") -> str:
+    """How to run containers: as configured, else Podman when installed (rootless: the sandbox
+    can't reach root through a daemon), else Docker."""
+    return configured or ("podman" if shutil.which("podman") else "docker")
+
+
 class Sandbox:
     def __init__(self, cfg: SandboxConfig):
         self.cfg = cfg
-        self.prefix = shlex.split(cfg.docker)
+        self.prefix = shlex.split(runtime_command(cfg.docker))
+        self.runtime = "Podman" if "podman" in self.prefix[-1] else "Docker"
         self.last_used: dict[str, float] = {}
         self.lock = threading.Lock()
         self._user: list[str] | None = None
@@ -40,14 +49,16 @@ class Sandbox:
         try:
             return subprocess.run([*self.prefix, *args], capture_output=True, timeout=timeout)
         except FileNotFoundError:
-            raise SandboxError(f"docker command not found: {self.cfg.docker!r}") from None
+            if not self.cfg.docker:
+                raise SandboxError("neither Podman nor Docker is installed (Ubuntu: sudo apt install podman)") from None
+            raise SandboxError(f"command not found: {self.cfg.docker!r} (sandbox.docker in config.toml)") from None
 
     def check(self) -> str:
         """'' if usable, otherwise what is wrong."""
         try:
             r = self.docker("version", "--format", "{{.Server.Version}}", timeout=60)
         except (SandboxError, subprocess.TimeoutExpired) as e:
-            return str(e) or "docker did not answer"
+            return str(e) or f"{self.runtime} did not answer"
         if r.returncode:
             err = r.stderr.decode(errors="replace").strip()
             if "permission denied" in err.lower():
@@ -55,7 +66,7 @@ class Sandbox:
                         "(WSL: wsl --shutdown)")
             if "cannot connect" in err.lower() or "is the docker daemon running" in err.lower():
                 return "the Docker daemon is not running: sudo systemctl start docker"
-            return f"Docker is not usable: {err[:200]}"
+            return f"{self.runtime} is not usable: {err[:200]}"
         if not self.image_present():
             return f"sandbox image {self.cfg.image} is missing; run: lobsta sandbox build"
         return ""
@@ -75,7 +86,7 @@ class Sandbox:
         """Run code as you, not root, so files it writes in the workspace stay yours. Rootless
         Docker already maps the container's root to you; Podman needs keep-id for the same."""
         if self._user is None:
-            if "podman" in self.cfg.docker:
+            if self.runtime == "Podman":
                 self._user = ["--userns=keep-id"]
             elif "rootless" in self.docker("info", "--format", "{{json .SecurityOptions}}").stdout.decode():
                 self._user = []

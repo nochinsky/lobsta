@@ -35,10 +35,10 @@ provider = "exa"                       # exa (free, no key) | brave | searxng | 
 # brave_api_key = "..."                # provider = "brave" (https://brave.com/search/api/)
 # searxng_url = "http://127.0.0.1:8888"   # provider = "searxng" (JSON output must be enabled)
 
-# ---- Sandbox: the python tool runs in a Docker container per conversation (with internet) ----
+# ---- Sandbox: the python tool runs in a container per conversation (with internet) ----
 [sandbox]
 enabled = true                         # false: no python; a calculator tool instead
-docker = "docker"                      # how to call Docker, e.g. "sudo docker" or "podman"
+# docker = "podman"                    # how to run containers; default: Podman if installed, else Docker
 image = "lobsta-sandbox:1"             # lobsta sandbox build
 memory = "2g"
 cpus = 2

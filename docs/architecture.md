@@ -112,11 +112,12 @@ non-empty conversations (title = first message) as buttons; switching only chang
 
 ## Sandbox
 
-One container per conversation (`lobsta-<chat>-<conversation>`), started on the first python
+One container per conversation (`lobsta-<chat>-<conversation>`), run by Podman when it is
+installed, else Docker (both get the same commands; `sandbox.docker` picks one), started on the first python
 call from `lobsta-sandbox:1` with the workspace bind-mounted at `/workspace`, with internet.
 It runs as the host user (so files it writes stay yours; rootless Docker and Podman map users
 themselves) with all capabilities dropped and `HOME=/tmp` (pip falls back to a user install).
-Code runs via `docker exec … timeout -k 5 <n> python -`; `/stop` kills it. Containers idle for
+Code runs via `podman exec … timeout -k 5 <n> python -` (or `docker exec`); `/stop` kills it. Containers idle for
 `idle_minutes`, or of a conversation you leave, are removed; files stay. Each call is a fresh
 process (state lives in files). Setup pulls the published image
 (`ghcr.io/nochinsky/lobsta-sandbox`) when available, else builds `lobsta/data/Dockerfile`.
@@ -138,11 +139,11 @@ model read must not steer it to services on this machine or the local network.
 | OpenAI-compatible API only | Every local server and most clouds speak it; models are config, not code. | Provider SDKs. |
 | Thinking and sampling on the server | One place for model settings, from the model's card; servers differ in how to ask per request. | Per-chat effort levels (0.2): confusing config, little gain. |
 | `/sessions` buttons | Works in every Telegram app. | Telegram topics in bot chats (Bot API 9.3+): nicer, but needs per-user BotFather setup and had regressions in 2026. |
-| Docker sandbox per conversation, internet on | Real Linux, real isolation, files on the host; pip and downloads work. | Code on the host; network-less sandboxes (break pip, confuse models). |
+| Container sandbox per conversation, internet on | Real Linux, real isolation, files on the host; pip and downloads work. | Code on the host; network-less sandboxes (break pip, confuse models). |
 | Python only, no bash tool | One code tool; overlapping tools hurt small models. | Separate python and bash tools. |
 | Streamed answers, rich messages | Telegram's drafts (Bot API 9.3+) and rich messages (10.x) are made for AI bots: a preview that animates, Markdown with tables and math. | Streaming via message edits (rate limits, flicker); Telegram HTML only (no tables); a web UI (a port to open, much more code). |
 | Plain files for state | Inspectable with `cat`; trivial backup; no migrations. | SQLite. |
-| Linux only (Windows via WSL2) | One code path; native Docker. | Native Windows. |
+| Linux only (Windows via WSL2) | One code path; native containers. | Native Windows. |
 | Own small project, not a Hermes fork | Hermes is ~1.2M lines with everything intertwined. | Forking Hermes Agent / OpenClaw. |
 
 ## Not done (yet)

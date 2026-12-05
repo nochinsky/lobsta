@@ -297,6 +297,19 @@ sys.exit(1 if args[0] == "inspect" else 0)
 
 
 class SandboxContainer(unittest.TestCase):
+    def test_podman_is_preferred_unless_configured(self):
+        from unittest import mock
+        from lobsta.tools.sandbox import Sandbox as Box, runtime_command
+        with mock.patch("shutil.which", lambda name: "/usr/bin/podman" if name == "podman" else None):
+            self.assertEqual(runtime_command(), "podman")
+            self.assertEqual(Box(Sandbox()).runtime, "Podman")
+            self.assertEqual(runtime_command("sudo docker"), "sudo docker")
+            self.assertEqual(Box(Sandbox(docker="sudo docker")).runtime, "Docker")
+        with mock.patch("shutil.which", lambda name: None):
+            self.assertEqual(runtime_command(), "docker")
+            with mock.patch("subprocess.run", side_effect=FileNotFoundError):
+                self.assertIn("neither Podman nor Docker", Box(Sandbox()).check())
+
     def started_with(self, d: Path, name: str, info: str = "[]") -> list[str]:
         import sys
         from lobsta.tools.sandbox import Sandbox as Box

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import termios
@@ -387,17 +388,17 @@ def run(args) -> int:
         from lobsta.tools import sandbox
         box = sandbox.get(Sandbox())
         problem = box.check()
-        docker = not problem or "image" in problem
+        usable = not problem or "image" in problem
         write_atomic(config_file, "\n".join([
             "# lobsta configuration. All options: https://github.com/nochinsky/lobsta/blob/main/lobsta/data/config.example.toml",
             "", "[telegram]", 'token_file = "telegram-token"', "", section,
             "[search]", f"provider = {toml_value(search)}", "",
-            "[sandbox]", f"enabled = {toml_value(docker)}", ""]), 0o600)
+            "[sandbox]", f"enabled = {toml_value(usable)}", ""]), 0o600)
         cfgmod.load(home)
 
-        print("\n3/3 Python sandbox (Docker)")
-        if not docker:
-            print(f"  {WARN} {problem}\n  Without Docker, lobsta uses a simple calculator instead of Python.")
+        print(f"\n3/3 Python sandbox ({box.runtime})")
+        if not usable:
+            print(f"  {WARN} {problem}\n  Without a sandbox, lobsta uses a simple calculator instead of Python.")
         elif problem:
             print("  Getting the sandbox image (one time, ~1 GB; Ctrl+C skips)…")
             try:
@@ -406,9 +407,11 @@ def run(args) -> int:
                 failed = True
                 print()
             print(f"  {WARN} no sandbox image yet; get it later with: lobsta sandbox build" if failed
-                  else f"  {OK} sandbox ready")
+                  else f"  {OK} sandbox ready ({box.runtime})")
         else:
-            print(f"  {OK} sandbox ready")
+            print(f"  {OK} sandbox ready ({box.runtime})")
+        if box.runtime == "Docker" and usable and shutil.which("podman") is None:
+            print("  Tip: with Podman installed (sudo apt install podman), lobsta uses it instead: rootless, no daemon.")
 
     print("\nDone." + (" Web search uses Exa: free, no key." if search == "exa" else "")
           + " Change settings with `lobsta config`; add models with `lobsta setup`.")

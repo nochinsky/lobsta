@@ -19,6 +19,10 @@ minor versions may change the config format (old formats keep loading where poss
   one, the answer is sent the old way.
 
 ### Changed
+- **Podman first:** the sandbox runs with Podman when it is installed (rootless, no daemon),
+  otherwise Docker. `sandbox.docker` in `config.toml` still picks one explicitly. Setup,
+  `lobsta doctor` and the start banner say which is used. With Podman, get the image once
+  with `lobsta sandbox build` (Podman keeps its own images).
 - **Answers fit the question:** short for simple questions, thorough and structured for complex
   ones (the prompt asked for "concise"). New eval case `table`.
 - **Simpler `lobsta setup`:** three steps, and fewer questions.

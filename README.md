@@ -16,7 +16,8 @@ model, searches the web, reads pages, and runs Python for exact calculations, fi
 - Linux, or Windows with WSL2 ([guide](https://github.com/nochinsky/lobsta/blob/main/docs/windows.md))
 - Python 3.11 or newer, and [pipx](https://pipx.pypa.io) (Ubuntu: `sudo apt install pipx && pipx ensurepath`)
 - A model server ([how to start and connect one](https://github.com/nochinsky/lobsta/blob/main/docs/models.md))
-- Docker, to run Python (optional: without it, lobsta uses a simple calculator)
+- Podman or Docker, to run Python (optional: without it, lobsta uses a simple calculator).
+  Podman is preferred: rootless, no daemon
 
 ## Install
 
@@ -32,7 +33,7 @@ Then run `lobsta`. The first time, it walks you through setup:
 2. **Model.** Pick one of the model servers running on your computer, or type the address of one
    ([details](https://github.com/nochinsky/lobsta/blob/main/docs/models.md)). lobsta asks the
    server for the context length and whether the model reads images.
-3. **Python sandbox.** lobsta downloads it (~1 GB, once) if Docker is installed.
+3. **Python sandbox.** lobsta downloads it (~1 GB, once) if Podman or Docker is installed.
 
 Web search works without an account or key (Exa); `lobsta config` changes it.
 

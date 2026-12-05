@@ -46,7 +46,7 @@ Python runs in a Docker container per conversation, with internet access.
 | Setting | Default | |
 |---|---|---|
 | `enabled` | `true` | `false`: no Python; a calculator instead |
-| `docker` | `"docker"` | How to call Docker, e.g. `"sudo docker"` or `"podman"` |
+| `docker` | Podman if installed, else Docker | How to run containers, e.g. `"podman"` or `"sudo docker"`. Podman runs rootless, without a daemon |
 | `image` | `"lobsta-sandbox:1"` | Built or downloaded by `lobsta sandbox build` |
 | `memory` | `"2g"` | Memory limit |
 | `cpus` | `2` | CPU limit |

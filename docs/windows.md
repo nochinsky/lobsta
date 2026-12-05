@@ -4,16 +4,15 @@ lobsta runs on Linux. On Windows, run it in WSL2 and keep your model server on W
 uses the GPU:
 
 ```
-Windows: model server (127.0.0.1:8080)  ◄──  WSL2: lobsta and Docker
+Windows: model server (127.0.0.1:8080)  ◄──  WSL2: lobsta and Podman
 ```
 
-## 1. Install WSL, Python and Docker
+## 1. Install WSL, Python and Podman
 
 1. In PowerShell: `wsl --install -d Ubuntu`. Ubuntu comes with Python.
-2. In Ubuntu, install [Docker Engine](https://docs.docker.com/engine/install/ubuntu/), then
-   `sudo usermod -aG docker $USER`. Docker Desktop also works.
-3. Install pipx: `sudo apt install pipx && pipx ensurepath`.
-4. In PowerShell: `wsl --shutdown`, then open Ubuntu again.
+2. In Ubuntu: `sudo apt install pipx podman && pipx ensurepath`. (Docker Engine or Docker
+   Desktop work too; lobsta uses Podman when both are installed.)
+3. In PowerShell: `wsl --shutdown`, then open Ubuntu again.
 
 ## 2. Let WSL reach the model server
 
