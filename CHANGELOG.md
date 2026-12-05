@@ -3,7 +3,7 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); before 1.0,
 minor versions may change the config format (old formats keep loading where possible).
 
-## Unreleased
+## 0.4.0 — 2026-12-06
 
 ### Fixed
 - After a crash while a message was being saved, the next message was lost too (it was
@@ -17,7 +17,6 @@ minor versions may change the config format (old formats keep loading where poss
 - **Rich messages:** answers can have headings, tables and math (LaTeX), and be up to 32,768
   characters in one message (was 4,096). Needs an up-to-date Telegram app; if Telegram refuses
   one, the answer is sent the old way.
-
 - **Install and uninstall scripts:** `curl -fsSL …/install.sh | sh` installs what's missing
   (Python 3.11+, pipx, Podman; apt, dnf, pacman or zypper), then lobsta, then starts setup;
   run again, it updates. `uninstall.sh` removes lobsta, its containers and images, and asks
