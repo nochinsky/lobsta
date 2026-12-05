@@ -18,6 +18,9 @@ from lobsta.config import DATA, Sandbox as SandboxConfig
 from lobsta.tools import Tool, Turn
 
 LABEL = "lobsta.sandbox"
+DEFAULT_IMAGE = "lobsta-sandbox:1"
+# Built from lobsta/data/Dockerfile by .github/workflows/release.yml; bump both tags together.
+PUBLISHED_IMAGE = "ghcr.io/nochinsky/lobsta-sandbox:1"
 
 
 class SandboxError(Exception):
@@ -44,13 +47,26 @@ class Sandbox:
         except (SandboxError, subprocess.TimeoutExpired) as e:
             return str(e) or "docker did not answer"
         if r.returncode:
-            return f"Docker is not usable: {r.stderr.decode(errors='replace').strip()[:200]}"
-        if self.docker("image", "inspect", self.cfg.image).returncode:
+            err = r.stderr.decode(errors="replace").strip()
+            if "permission denied" in err.lower():
+                return ("your user may not use Docker: sudo usermod -aG docker $USER, then log out and in "
+                        "(WSL: wsl --shutdown)")
+            if "cannot connect" in err.lower() or "is the docker daemon running" in err.lower():
+                return "the Docker daemon is not running: sudo systemctl start docker"
+            return f"Docker is not usable: {err[:200]}"
+        if not self.image_present():
             return f"sandbox image {self.cfg.image} is missing; run: lobsta sandbox build"
         return ""
 
-    def build(self) -> int:
-        """Build the sandbox image from lobsta/data/Dockerfile (streams output)."""
+    def image_present(self) -> bool:
+        return self.docker("image", "inspect", self.cfg.image).returncode == 0
+
+    def install_image(self) -> int:
+        """Get the sandbox image: pull the published one if it matches, otherwise build locally
+        from lobsta/data/Dockerfile (streams output). Returns an exit code."""
+        if self.cfg.image == DEFAULT_IMAGE:
+            if subprocess.call([*self.prefix, "pull", PUBLISHED_IMAGE], stderr=subprocess.DEVNULL) == 0:
+                return self.docker("tag", PUBLISHED_IMAGE, self.cfg.image).returncode
         return subprocess.call([*self.prefix, "build", "-t", self.cfg.image, str(DATA)])
 
     @staticmethod
@@ -70,7 +86,7 @@ class Sandbox:
                 "run", "-d", "--name", name, "--label", f"{LABEL}=1", "--init",
                 "--memory", c.memory, "--cpus", str(c.cpus), "--pids-limit", "512",
                 "--security-opt", "no-new-privileges", "-v", f"{workspace.resolve()}:/workspace", "-w", "/workspace",
-                *([] if c.network else ["--network", "none"]), c.image, "sleep", "infinity", timeout=120)
+                c.image, "sleep", "infinity", timeout=120)
             if r.returncode:
                 raise SandboxError(f"cannot start sandbox: {r.stderr.decode(errors='replace').strip()[:300]}")
             return name
@@ -139,13 +155,13 @@ def tools(config) -> list[Tool]:
         turn.send_file(path, str(args.get("caption", ""))[:1000])
         return f"Sent {path.name} to the user."
 
-    net = "" if config.sandbox.network else " No internet access."
     first = lambda s: str(s).strip().split("\n")[0][:90]
     return [
         Tool("python",
              "Run Python 3 code and get its printed output. Use it for arithmetic, data analysis, files and charts. "
              "Runs in a Linux sandbox, working directory /workspace (files the user sent are there; files you write "
-             f"persist). numpy, pandas, matplotlib, scipy, sympy, requests and openpyxl are installed.{net} Each call "
+             "persist). It has internet access; numpy, pandas, matplotlib, scipy, sympy, requests and openpyxl are "
+             "installed (pip install more via subprocess). Each call "
              "is a fresh process: print() results and save anything needed later to files.",
              {"type": "object", "properties": {"code": {"type": "string", "description": "Python 3 source"}},
               "required": ["code"]},

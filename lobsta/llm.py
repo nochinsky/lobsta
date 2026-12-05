@@ -15,6 +15,10 @@ class LLMError(Exception):
     pass
 
 
+class Unreachable(LLMError):
+    """The model server did not answer (not running, wrong address, network)."""
+
+
 class Cancelled(Exception):
     pass
 
@@ -53,7 +57,7 @@ class Request:
         except (OSError, http.client.HTTPException) as e:
             if self.cancelled:
                 raise Cancelled() from None
-            raise LLMError(f"cannot reach {u.netloc}: {e}") from None
+            raise Unreachable(f"cannot reach {u.netloc}: {e}") from None
         finally:
             with self._lock:
                 self._conn = None
@@ -66,10 +70,10 @@ class Request:
             raise LLMError(f"invalid JSON from {u.netloc}: {data[:200]!r}") from None
 
 
-def chat(model: Model, messages: list[dict], tools: list[dict], thinking: bool, request: Request) -> dict:
-    """Returns the assistant message: {content, tool_calls?, reasoning_content?}."""
-    body = {"model": model.model, "messages": messages, **model.extra,
-            **(model.thinking_on if thinking else model.thinking_off)}
+def chat(model: Model, messages: list[dict], tools: list[dict], fields: dict, request: Request) -> dict:
+    """Returns the assistant message: {content, tool_calls?, reasoning_content?}.
+    fields: extra request fields, e.g. the chosen effort level's."""
+    body = {"model": model.model, "messages": messages, **model.extra, **fields}
     if tools:
         body["tools"] = tools
     headers = {"Authorization": f"Bearer {model.api_key}"} if model.api_key else {}

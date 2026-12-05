@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from lobsta import agent, llm, tools as toolbox
-from lobsta.config import Config, Model, Sandbox
+from lobsta.config import Config, Model, Sandbox, Search
 from lobsta.store import Chat
 
 
@@ -27,6 +27,13 @@ class FakeModel(BaseHTTPRequestHandler):
         data = json.dumps({"choices": [{"message": msg}]}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):   # GET /v1/models
+        data = json.dumps({"data": [{"id": "fake-1"}]}).encode()
+        self.send_response(200)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -64,12 +71,12 @@ class AgentLoop(unittest.TestCase):
             with tempfile.TemporaryDirectory() as d:
                 model = Model(name="m", base_url=f"http://127.0.0.1:{server.server_port}/v1", model="m")
                 config = Config(home=Path(d), telegram_token="t", models={"m": model},
-                                sandbox=Sandbox(enabled=False), search="none")
+                                sandbox=Sandbox(enabled=False), search=Search(provider="none"))
                 conv = Chat(Path(d) / "chats", 1).conversation()
                 conv.append({"role": "user", "content": "loop"})
                 turn = toolbox.Turn(chat_id=1, workspace=conv.workspace, sandbox_key="1")
                 statuses = []
-                answer = agent.run(config, model, conv, toolbox.build(config), turn, False, [], statuses.append)
+                answer = agent.run(config, model, conv, toolbox.build(config), turn, "", [], statuses.append)
                 self.assertEqual(answer, "done")
                 self.assertEqual(len(statuses), 1, "the duplicate call must not run the tool again")
         finally:
@@ -82,16 +89,16 @@ class AgentLoop(unittest.TestCase):
         try:
             with tempfile.TemporaryDirectory() as d:
                 model = Model(name="fake", base_url=f"http://127.0.0.1:{server.server_port}/v1", model="fake-1",
-                              api_key="k", thinking_on={"chat_template_kwargs": {"enable_thinking": True}})
+                              api_key="k", efforts={"high": {"chat_template_kwargs": {"enable_thinking": True}}})
                 config = Config(home=Path(d), telegram_token="t", models={"fake": model},
-                                sandbox=Sandbox(enabled=False), search="none")
+                                sandbox=Sandbox(enabled=False), search=Search(provider="none"))
                 tools = toolbox.build(config)
                 self.assertEqual(list(tools), ["calc"])
                 conv = Chat(Path(d) / "chats", 1).conversation()
                 conv.append({"role": "user", "content": "what is 6*7?"})
                 turn = toolbox.Turn(chat_id=1, workspace=conv.workspace, sandbox_key="1")
                 statuses = []
-                answer = agent.run(config, model, conv, tools, turn, True, [], statuses.append)
+                answer = agent.run(config, model, conv, tools, turn, "high", [], statuses.append)
                 self.assertEqual(answer, "The answer is 42.")
                 self.assertEqual(statuses, ["🧮 6*7"])
                 first = FakeModel.requests[0]
@@ -112,7 +119,7 @@ class AgentLoop(unittest.TestCase):
             model = Model(name="x", base_url="http://127.0.0.1:9", model="x")
             config = Config(home=Path(d), telegram_token="t", models={"x": model}, sandbox=Sandbox(enabled=False))
             with self.assertRaises(llm.Cancelled):
-                agent.run(config, model, conv, {}, turn, False, [], lambda s: None)
+                agent.run(config, model, conv, {}, turn, "", [], lambda s: None)
 
 
 if __name__ == "__main__":

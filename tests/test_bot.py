@@ -1,4 +1,5 @@
 """The Telegram bot end to end with a fake Telegram client and a fake model server."""
+import socket
 import tempfile
 import threading
 import time
@@ -6,23 +7,29 @@ import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from lobsta.bot import Bot
-from lobsta.config import Config, Model, Sandbox
+from lobsta.bot import Bot, when
+from lobsta.config import Config, Model, Sandbox, Search
 from tests.test_agent_loop import FakeModel
 
 USER, STRANGER = 111, 222
 
 
+def closed_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
 class FakeTelegram:
     def __init__(self):
         self.sent: list[tuple[int, str]] = []
-        self.calls: list[str] = []
+        self.calls: list[tuple[str, dict]] = []
 
     def send(self, chat_id, text):
         self.sent.append((chat_id, text))
 
     def call(self, method, _timeout=30, **params):
-        self.calls.append(method)
+        self.calls.append((method, params))
         return {"message_id": len(self.calls), "username": "testbot"}
 
     quiet = call
@@ -32,6 +39,11 @@ class FakeTelegram:
 
     def send_file(self, chat_id, path, caption=""):
         self.sent.append((chat_id, f"[file {path.name}]"))
+
+    def keyboards(self) -> list[list[str]]:
+        """callback_data of every button message sent, in order."""
+        return [[b["callback_data"] for row in p["reply_markup"]["inline_keyboard"] for b in row]
+                for m, p in self.calls if m == "sendMessage" and "reply_markup" in p]
 
     def wait_for(self, predicate, timeout=10):
         end = time.time() + timeout
@@ -43,8 +55,14 @@ class FakeTelegram:
 
 
 def message(user, text=None, **extra):
-    return {"update_id": 1, "message": {"message_id": 5, "from": {"id": user}, "chat": {"id": user, "type": "private"},
+    return {"update_id": 1, "message": {"message_id": 5, "from": {"id": user, "first_name": "Ana"},
+                                        "chat": {"id": user, "type": "private"},
                                         **({"text": text} if text is not None else {}), **extra}}
+
+
+def tap(user, data):
+    return {"update_id": 2, "callback_query": {"id": "cb", "data": data, "from": {"id": user},
+                                               "message": {"message_id": 9, "chat": {"id": user, "type": "private"}}}}
 
 
 class BotFlow(unittest.TestCase):
@@ -53,10 +71,11 @@ class BotFlow(unittest.TestCase):
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.tmp = tempfile.TemporaryDirectory()
         home = Path(self.tmp.name)
-        model = Model(name="fake", base_url=f"http://127.0.0.1:{self.server.server_port}/v1", model="fake-1")
-        other = Model(name="other", base_url="http://127.0.0.1:9", model="x")
-        self.config = Config(home=home, telegram_token="123:secret", models={"fake": model, "other": other},
-                             sandbox=Sandbox(enabled=False), search="none")
+        fake = Model(name="fake", base_url=f"http://127.0.0.1:{self.server.server_port}/v1", model="fake-1",
+                     efforts={"off": {}, "low": {}, "high": {}}, default_effort="high")
+        down = Model(name="down", base_url=f"http://127.0.0.1:{closed_port()}/v1", model="x", timeout=5)
+        self.config = Config(home=home, telegram_token="123:secret", models={"fake": fake, "down": down},
+                             sandbox=Sandbox(enabled=False), search=Search(provider="none"))
         self.bot = Bot(self.config)
         self.tg = self.bot.tg = FakeTelegram()
 
@@ -69,16 +88,20 @@ class BotFlow(unittest.TestCase):
         self.bot.update(update, self.bot.access.allowed())
 
     def pair(self):
-        code = self.bot.access.ensure_code()
-        self.deliver(message(USER, f"/pair {code}"))
+        self.deliver(message(USER, f"/pair {self.bot.access.ensure_code()}"))
+
+    def ask(self, text="what is 6*7?"):
+        self.deliver(message(USER, text))
+        self.assertTrue(self.tg.wait_for(lambda t: t == "The answer is 42."), self.tg.sent)
 
     def test_strangers_are_ignored_and_pairing_works(self):
         code = self.bot.access.ensure_code()
         self.deliver(message(STRANGER, "hello"))
         self.deliver(message(STRANGER, "/pair WRONGCOD"))
+        self.deliver(tap(STRANGER, "m:1"))
         self.assertEqual(self.tg.sent, [])
         self.deliver(message(USER, f"/pair {code}"))
-        self.assertTrue(self.tg.sent and self.tg.sent[0][1].startswith("Paired."))
+        self.assertTrue(self.tg.sent[0][1].startswith("Paired."))
         self.assertEqual(self.bot.access.allowed(), {str(USER)})
 
     def test_groups_are_ignored(self):
@@ -91,33 +114,56 @@ class BotFlow(unittest.TestCase):
 
     def test_question_is_answered_with_a_tool(self):
         self.pair()
-        self.deliver(message(USER, "what is 6*7?"))
-        self.assertTrue(self.tg.wait_for(lambda t: t == "The answer is 42."), self.tg.sent)
-        self.assertIn("sendChatAction", self.tg.calls)
+        self.ask()
         conv = self.bot.workers[USER].chat.conversation()
         self.assertEqual([m["role"] for m in conv.messages], ["user", "assistant", "tool", "assistant"])
 
-    def test_commands(self):
+    def test_model_and_effort_buttons(self):
         self.pair()
-        for text in ["/model", "/model other", "/think off", "/status", "/files", "/help"]:
-            self.deliver(message(USER, text))
-        replies = [t for _, t in self.tg.sent[1:]]
-        self.assertIn("▶ `fake`", replies[0])
-        self.assertEqual(replies[1], "Model: **other**.")
-        self.assertEqual(replies[2], "Reasoning off (fast).")
-        self.assertIn("Model: **other** · reasoning off", replies[3])
-        self.assertEqual(replies[4], "No files in this conversation yet.")
-        self.assertIn("/new", replies[5])
-        state = self.bot.workers[USER].chat.state
-        self.assertEqual((state["model"], state["thinking"]), ("other", False))
+        self.deliver(message(USER, "/model"))
+        self.deliver(message(USER, "/effort"))
+        self.assertEqual(self.tg.keyboards(), [["m:0", "m:1"], ["e:off", "e:low", "e:high"]])
+        self.deliver(tap(USER, "e:low"))
+        self.assertEqual(self.bot.workers[USER].effort(), "low")
+        self.deliver(tap(USER, "e:bogus"))
+        self.assertEqual(self.bot.workers[USER].effort(), "low")
+        self.deliver(tap(USER, "m:1"))
+        self.assertEqual(self.bot.workers[USER].model().name, "down")
+        self.deliver(message(USER, "/effort"))
+        self.assertTrue(self.tg.sent[-1][1].startswith("down has no effort levels"))
 
-    def test_new_conversation(self):
+    def test_unreachable_model_is_explained(self):
         self.pair()
-        first = self.bot.worker(USER).chat.conversation().id
-        time.sleep(1.1)  # conversation ids have one-second resolution
+        self.deliver(tap(USER, "m:1"))
+        self.deliver(message(USER, "hello?"))
+        self.assertTrue(self.tg.wait_for(lambda t: t.startswith("⚠️ Can't reach the model server for down")), self.tg.sent)
+
+    def test_sessions(self):
+        self.pair()
+        self.deliver(message(USER, "/sessions"))
+        self.assertEqual(self.tg.sent[-1][1], "No earlier conversations yet.")
+        self.ask("first topic")
+        first = self.bot.workers[USER].chat.conversation().id
         self.deliver(message(USER, "/new"))
-        self.assertTrue(self.tg.wait_for(lambda t: t.startswith("New conversation")))
-        self.assertNotEqual(self.bot.workers[USER].chat.conversation().id, first)
+        self.assertTrue(self.tg.wait_for(lambda t: t == "🆕 New conversation."))
+        self.deliver(message(USER, "/new"))
+        self.assertTrue(self.tg.wait_for(lambda t: t.startswith("This conversation is still empty")))
+        self.deliver(message(USER, "/sessions"))
+        self.assertEqual(self.tg.keyboards()[-1], [f"s:{first}"])
+        self.deliver(tap(USER, f"s:{first}"))
+        self.assertTrue(self.tg.wait_for(lambda t: t.startswith("↩️ Back in “first topic”")), self.tg.sent)
+        self.assertEqual(self.bot.workers[USER].chat.conversation().id, first)
+        self.assertIn("The answer is 42.", self.tg.sent[-1][1])
+
+    def test_status_and_help(self):
+        self.pair()
+        self.deliver(message(USER, "/status"))
+        status = self.tg.sent[-1][1]
+        self.assertIn("Model: **fake** · effort **high**", status)
+        self.assertIn("Server: ✓ reachable", status)
+        self.deliver(message(USER, "/help"))
+        for cmd in ("/new", "/sessions", "/model", "/effort", "/stop", "/status"):
+            self.assertIn(cmd, self.tg.sent[-1][1])
 
     def test_photo_is_saved_and_passed_on(self):
         self.pair()
@@ -129,7 +175,8 @@ class BotFlow(unittest.TestCase):
         self.assertEqual(parts[1], {"type": "image_file", "path": "workspace/photo-5.jpg"})
         self.assertTrue((conv.workspace / "photo-5.jpg").exists())
 
-    def test_secrets_are_redacted(self):
+    def test_helpers(self):
+        self.assertEqual(when("20261205-140205"), "Dec 5, 14:02")
         self.assertEqual(self.bot.redact("token 123:secret here"), "token <redacted> here")
 
 

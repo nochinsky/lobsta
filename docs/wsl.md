@@ -1,52 +1,42 @@
 # Windows: lobsta in WSL2
 
-lobsta runs on Linux. On Windows, run it inside WSL2 and keep your model server wherever it is —
-for example llama.cpp or LM Studio on Windows using the GPU.
+lobsta runs on Linux. On Windows, run it in WSL2 and keep your model server wherever it is — for
+example llama.cpp or LM Studio on Windows, using the GPU.
 
 ```
-Windows: model server on 127.0.0.1:8080  ◄──  WSL2 (mirrored networking): lobsta + Docker
+Windows: model server (e.g. 127.0.0.1:8080)  ◄──  WSL2 terminal: lobsta + Docker
 ```
 
-## 1. WSL with systemd and Docker
+## 1. WSL, Python and Docker
 
-- WSL2 with a recent Ubuntu. systemd on: `/etc/wsl.conf` contains
-  ```ini
-  [boot]
-  systemd=true
-  ```
-- Docker Engine inside WSL (`docker version` works without sudo — add yourself to the `docker`
-  group). Docker Desktop also works.
+- WSL2 with a recent Ubuntu: `wsl --install -d Ubuntu`. Python 3.11+ comes with it.
+- For the Python sandbox: Docker Engine inside WSL ([install](https://docs.docker.com/engine/install/ubuntu/)),
+  then `sudo usermod -aG docker $USER` and `wsl --shutdown` once. Docker Desktop also works.
+- `pipx`: `sudo apt install pipx && pipx ensurepath`.
 
-## 2. Mirrored networking
+## 2. Reaching a model server on Windows
 
-So WSL can reach a server that listens on Windows' `127.0.0.1` (the server can stay
-localhost-only), add to `%UserProfile%\.wslconfig`:
+By default WSL has its own network, so `127.0.0.1` inside WSL is not Windows. Easiest fix —
+mirrored networking, which lets WSL use Windows' `127.0.0.1` (the server can stay
+localhost-only). In `%UserProfile%\.wslconfig`:
 
 ```ini
 [wsl2]
 networkingMode=mirrored
 ```
 
-then `wsl --shutdown` from Windows. Check from WSL: `curl http://127.0.0.1:8080/v1/models`.
-Mirrored mode also means WSL traffic uses the same network and VPN as Windows.
+then run `wsl --shutdown` in Windows and open WSL again. Check from WSL:
+`curl http://127.0.0.1:8080/v1/models`. WSL traffic then also uses Windows' VPN, if any.
 
-## 3. Install
+Alternative without mirrored mode: make the server listen on all addresses (e.g. llama.cpp
+`--host 0.0.0.0`) and use the Windows host's address from `ip route show default` — `lobsta
+setup` finds servers there too. `lobsta doctor` explains which case you're in.
 
-Inside WSL, follow the README quick start. Secret files on Windows can be referenced through
-`/mnt/c/...` (for example `api_key_file = "/mnt/c/Users/you/…/key.txt"`); Windows line
-endings are fine. Keep `~/.lobsta` on the Linux side (fast, proper permissions).
+## 3. Install and run
 
-## 4. Keep WSL running
+Inside WSL, follow the README: `pipx install …`, `lobsta setup`, `lobsta`. Files on Windows are
+reachable under `/mnt/c/…` (for example an API key file: `api_key_file = "/mnt/c/Users/you/key.txt"`;
+Windows line endings are fine). Keep `~/.lobsta` on the Linux side.
 
-WSL starts only when something uses it, and stops a distro about 20 seconds after the last
-Windows program detaches — **even with systemd services running** (measured). So lobsta needs
-something on the Windows side that keeps WSL attached. From the repository, in PowerShell (no
-admin):
-
-```powershell
-powershell -ExecutionPolicy Bypass -File contrib\windows\Install-WslKeepAlive.ps1
-```
-
-It registers a logon task, `lobsta-wsl`, that runs a hidden `wsl.exe -d Ubuntu --exec sleep
-infinity` (through `conhost --headless`, so no window), and starts it now. systemd then starts
-the lobsta service whenever WSL boots. Remove it with `-Remove`.
+lobsta runs as long as its terminal is open; an open WSL terminal also keeps WSL itself running.
+To close the window and keep it going, use `tmux`.

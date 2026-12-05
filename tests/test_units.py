@@ -1,14 +1,23 @@
-"""Unit tests (no network): formatting, calc, access, config, storage, history window."""
+"""Unit tests (no network): formatting, calc, access, config, storage, history window, setup output."""
+import json
 import tempfile
+import threading
+import tomllib
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from lobsta import agent
 from lobsta.access import Access
-from lobsta.config import ConfigError, Model, load
+from lobsta.config import Config, ConfigError, Model, Sandbox, Search, load
 from lobsta.store import Chat
 from lobsta.telegram import split_message, to_html
 from lobsta.tools.calc import evaluate
+
+
+def write_config(home: Path, text: str):
+    (home / "telegram-token").write_text("# c\n123:abc\n")
+    (home / "config.toml").write_text(text)
 
 
 class Formatting(unittest.TestCase):
@@ -61,28 +70,113 @@ class Pairing(unittest.TestCase):
             self.assertNotEqual(a.code(), fresh)
 
 
-class Config(unittest.TestCase):
+class Configuration(unittest.TestCase):
     def test_load(self):
         with tempfile.TemporaryDirectory() as d:
             home = Path(d)
-            (home / "telegram-token").write_text("# c\n123:abc\n")
-            (home / "key").write_text("secret-key\n")
-            (home / "config.toml").write_text(
-                '[models.a]\nbase_url = "http://x/v1/"\nmodel = "m"\napi_key_file = "key"\n'
-                '[models.a.thinking]\non = { reasoning_effort = "high" }\n[models.b]\nbase_url = "http://y"\nmodel = "n"\n'
-                '[sandbox]\nenabled = false\nunknown_key = 1\n')
+            (home / "key").write_text("secret-key\r\n")
+            write_config(home,
+                '[models.a]\nbase_url = "http://x/v1/"\nmodel = "m"\napi_key_file = "key"\ndefault_effort = "high"\n'
+                '[models.a.effort]\noff = { reasoning_effort = "none" }\nhigh = { reasoning_effort = "high" }\n'
+                '[models.b]\nbase_url = "http://y"\nmodel = "n"\n'
+                '[sandbox]\nenabled = false\nnetwork = false\n')
             c = load(home)
             self.assertEqual(c.telegram_token, "123:abc")
-            self.assertEqual(c.default_model.name, "a")
-            self.assertEqual(c.default_model.base_url, "http://x/v1")
-            self.assertEqual(c.default_model.thinking_on, {"reasoning_effort": "high"})
+            a = c.default_model
+            self.assertEqual((a.name, a.base_url, a.api_key), ("a", "http://x/v1", "secret-key"))
+            self.assertEqual(list(a.efforts), ["off", "high"])
+            self.assertEqual(a.effort(None), "high")
+            self.assertEqual(a.effort("off"), "off")
+            self.assertEqual(a.effort("bogus"), "high")
+            self.assertEqual(c.models["b"].effort(None), "")
             self.assertIn("secret-key", c.secrets())
             self.assertFalse(c.sandbox.enabled)
+            self.assertEqual(c.search.provider, "exa")
 
-    def test_missing(self):
+    def test_old_thinking_format_still_loads(self):
+        with tempfile.TemporaryDirectory() as d:
+            write_config(Path(d), '[models.q]\nbase_url = "http://x"\nmodel = "q"\n[models.q.thinking]\n'
+                                  'on = { chat_template_kwargs = { enable_thinking = true } }\n'
+                                  'off = { chat_template_kwargs = { enable_thinking = false } }\n')
+            q = load(Path(d)).default_model
+            self.assertEqual(list(q.efforts), ["off", "on"])
+            self.assertEqual(q.effort(None), "on")
+
+    def test_errors(self):
         with tempfile.TemporaryDirectory() as d:
             with self.assertRaises(ConfigError):
                 load(Path(d))
+            write_config(Path(d), '[models.a]\nbase_url = "http://x"\nmodel = "m"\n[search]\nprovider = "brave"\n')
+            with self.assertRaisesRegex(ConfigError, "brave_api_key"):
+                load(Path(d))
+            write_config(Path(d), '[models.a]\nbase_url = "http://x"\nmodel = "m"\ndefault_effort = "max"\n')
+            with self.assertRaisesRegex(ConfigError, "default_effort"):
+                load(Path(d))
+
+    def test_setup_writes_loadable_sections(self):
+        from lobsta.cli import model_section, toml_key
+        self.assertEqual(toml_key("qwen4"), "qwen4")
+        self.assertEqual(toml_key("llama3.1:8b"), '"llama3.1:8b"')
+        for preset in ("none", "openai", "on-off"):
+            with tempfile.TemporaryDirectory() as d:
+                section = model_section("llama3.1:8b", "http://127.0.0.1:11434/v1", "llama3.1:8b", 8192, True,
+                                        preset, api_key='k"ey')
+                write_config(Path(d), section)
+                m = load(Path(d)).default_model
+                self.assertEqual((m.name, m.model, m.api_key, m.context, m.vision), ("llama3.1:8b", "llama3.1:8b", 'k"ey', 8192, True))
+                self.assertEqual(bool(m.efforts), preset != "none")
+                tomllib.loads(section)
+
+
+class ToolSet(unittest.TestCase):
+    def config(self, sandbox: bool, search: str = "exa"):
+        return Config(home=Path("."), telegram_token="t", models={"m": Model(name="m", base_url="", model="m")},
+                      sandbox=Sandbox(enabled=sandbox), search=Search(provider=search))
+
+    def test_minimal_non_overlapping(self):
+        from lobsta import tools
+        self.assertEqual(list(tools.build(self.config(True))), ["web_search", "fetch", "python", "send_file"])
+        self.assertEqual(list(tools.build(self.config(True), sandbox_ok=False)), ["web_search", "fetch", "calc"])
+        self.assertEqual(list(tools.build(self.config(False))), ["web_search", "fetch", "calc"])
+        self.assertEqual(list(tools.build(self.config(False, "none"))), ["calc"])
+
+
+class FakeSearch(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path.startswith("/brave"):
+            assert self.headers["X-Subscription-Token"] == "bk"
+            body = {"web": {"results": [{"title": "Brave hit", "url": "https://b.example", "age": "1 day ago",
+                                         "description": "about <strong>it</strong>"}]}}
+        else:
+            assert "format=json" in self.path
+            body = {"results": [{"title": "Searx hit", "url": "https://s.example", "content": "snippet"}]}
+        data = json.dumps(body).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+class SearchProviders(unittest.TestCase):
+    def test_brave_and_searxng(self):
+        from lobsta.tools import web
+        server = ThreadingHTTPServer(("127.0.0.1", 0), FakeSearch)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{server.server_port}"
+        old = web.BRAVE_SEARCH
+        try:
+            web.BRAVE_SEARCH = f"{base}/brave"
+            brave = web.brave_search("q", 3, "bk")
+            self.assertIn("Title: Brave hit\nURL: https://b.example\nPublished: 1 day ago\nHighlights: about it", brave)
+            searx = web.searxng_search("q", 3, base)
+            self.assertIn("Title: Searx hit\nURL: https://s.example\nHighlights: snippet", searx)
+        finally:
+            web.BRAVE_SEARCH = old
+            server.shutdown()
+            server.server_close()
 
 
 class Conversations(unittest.TestCase):
@@ -98,6 +192,21 @@ class Conversations(unittest.TestCase):
             new = Chat(Path(d), 42).new_conversation()
             self.assertNotEqual(new.id, conv.id)
             self.assertEqual(Chat(Path(d), 42).conversation().messages, [])
+
+    def test_list_and_switch(self):
+        with tempfile.TemporaryDirectory() as d:
+            chat = Chat(Path(d), 1)
+            first = chat.conversation()
+            first.append({"role": "user", "content": [{"type": "text", "text": "plan  my\ntrip"}, {"type": "image_file", "path": "x"}]})
+            first.append({"role": "assistant", "content": "ok"})
+            (Path(d) / "1" / "20990101-000000").mkdir()          # empty: not listed
+            (Path(d) / "1" / "not-a-conversation").mkdir()      # ignored
+            listed = chat.conversations()
+            self.assertEqual([(s.id, s.title, s.messages) for s in listed], [(first.id, "plan my trip", 2)])
+            self.assertIsNone(chat.switch("../../etc"))
+            self.assertIsNone(chat.switch("20000101-000000"))
+            back = Chat(Path(d), 1).switch(first.id)
+            self.assertEqual(len(back.messages), 2)
 
     def test_window(self):
         with tempfile.TemporaryDirectory() as d:
@@ -137,17 +246,15 @@ class Conversations(unittest.TestCase):
             self.assertEqual(p2.read_bytes(), b"2")
 
 
-class ToolSet(unittest.TestCase):
-    def config(self, sandbox: bool, search: str = "exa"):
-        from lobsta.config import Config, Sandbox
-        return Config(home=Path("."), telegram_token="t", models={"m": Model(name="m", base_url="", model="m")},
-                      sandbox=Sandbox(enabled=sandbox), search=search)
-
-    def test_minimal_non_overlapping(self):
-        from lobsta import tools
-        self.assertEqual(list(tools.build(self.config(True))), ["web_search", "fetch", "python", "send_file"])
-        self.assertEqual(list(tools.build(self.config(False))), ["web_search", "fetch", "calc"])
-        self.assertEqual(list(tools.build(self.config(False, "none"))), ["calc"])
+class Prompt(unittest.TestCase):
+    def test_short_and_tool_aware(self):
+        config = Config(home=Path("/nonexistent"), telegram_token="t", models={})
+        model = Model(name="qwen4", base_url="", model="q")
+        prompt = agent.system_prompt(config, model, {"web_search": 1, "python": 1})
+        self.assertLess(len(prompt.split()), 170, "keep the system prompt short")
+        self.assertIn("qwen4", prompt)
+        self.assertIn("python", prompt)
+        self.assertNotIn("calc", agent.system_prompt(config, model, {"python": 1}))
 
 
 class Evals(unittest.TestCase):

@@ -16,7 +16,7 @@
 
 | Tool | Reach |
 |---|---|
-| `web_search`, `fetch` | Requests to Exa (and, if Exa cannot read a page, a direct HTTP GET from your machine) |
+| `web_search`, `fetch` | Requests to the search provider (Exa by default, Brave or your SearXNG), and direct downloads of pages when the provider doesn't read them |
 | `python` | Inside the conversation's container only |
 | `calc` (no sandbox) | Pure arithmetic, evaluated without code execution |
 | `send_file` | Files in that conversation's workspace, to the same chat |
@@ -26,8 +26,8 @@ The sandbox container:
   conversations, or lobsta's config;
 - runs with `--memory`, `--cpus`, `--pids-limit 512`, `--security-opt no-new-privileges`,
   `--init`, and per-command timeouts;
-- has internet access by default (`network = true`), so it can `pip install` or download data.
-  Set `network = false` if you do not want code from the model to reach the internet;
+- has internet access, on purpose: models need it to `pip install` and download data. Code
+  the model writes can therefore reach the internet (but not your files outside the workspace);
 - is root *inside* the container (needed for package installs). Docker isolation is good but not
   a VM: don't give the sandbox secrets, and keep Docker updated.
 
@@ -39,13 +39,18 @@ based on web content accordingly.
 
 - **Telegram** sees all messages and files exchanged with the bot (bot chats are not end-to-end
   encrypted).
-- **Exa** sees search queries and the URLs the model reads.
+- **The search provider** (Exa by default) sees search queries and, with Exa, the URLs the model reads.
 - **Your model provider**, if `base_url` is a cloud API, sees the conversations sent to it.
   With a local server, nothing does.
-- Sandbox internet traffic, if enabled.
+- Whatever the sandboxed code downloads or sends.
 
 ## On disk
 
-`~/.lobsta` holds the token, allowed IDs, conversations and uploaded files in plain text.
-Protect it like your home folder (setup makes it `700`). Logs (the systemd journal) redact the
-token and API keys; they contain Telegram user IDs, timings and tool names, not message text.
+`~/.lobsta` holds the token, paired IDs, API keys (in `config.toml` if you pasted them during
+setup), conversations and uploaded files in plain text. Setup makes the folder `700` and the
+secret files `600`; protect it like your home folder. The terminal log redacts the token and API
+keys and shows first names, tools and timings — never message text.
+
+## Reporting a vulnerability
+
+See [SECURITY.md](../SECURITY.md).

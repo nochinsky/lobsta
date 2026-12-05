@@ -1,15 +1,27 @@
 """Conversations on disk. Plain files, one folder per conversation:
 
-    chats/<chat>/state.json                       current conversation, model, thinking
+    chats/<chat>/state.json                       current conversation, model, effort
     chats/<chat>/<YYYYmmdd-HHMMSS>/history.jsonl  one message per line (OpenAI format)
     chats/<chat>/<YYYYmmdd-HHMMSS>/workspace/     the sandbox's /workspace
 """
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+
+CONVERSATION_ID = re.compile(r"^\d{8}-\d{6}$")
+
+
+@dataclass
+class Summary:
+    """A conversation as listed by /sessions."""
+    id: str
+    title: str
+    messages: int
+    updated: float
 
 
 @dataclass
@@ -70,6 +82,31 @@ class Chat:
             self._conversation = Conversation.open(self.dir / current)
         return self._conversation
 
+    def conversations(self, limit: int = 8) -> list[Summary]:
+        """Most recently used conversations that have messages, newest first."""
+        found = []
+        for d in self.dir.iterdir():
+            history = d / "history.jsonl"
+            if not (d.is_dir() and CONVERSATION_ID.match(d.name) and history.exists()):
+                continue
+            title, count = "", 0
+            with history.open(encoding="utf-8") as f:
+                for line in f:
+                    count += 1
+                    if not title:
+                        title = _title(line)
+            if count:
+                found.append(Summary(d.name, title or "(no text)", count, history.stat().st_mtime))
+        return sorted(found, key=lambda s: s.updated, reverse=True)[:limit]
+
+    def switch(self, conversation_id: str) -> Conversation | None:
+        if not CONVERSATION_ID.match(conversation_id) or not (self.dir / conversation_id).is_dir():
+            return None
+        self._conversation = Conversation.open(self.dir / conversation_id)
+        self.state["conversation"] = conversation_id
+        self.save()
+        return self._conversation
+
     def new_conversation(self) -> Conversation:
         name = time.strftime("%Y%m%d-%H%M%S")
         while (self.dir / name).exists():
@@ -79,3 +116,17 @@ class Chat:
         self.state["conversation"] = name
         self.save()
         return self._conversation
+
+
+def _title(line: str) -> str:
+    """The text of a user message line, for listing."""
+    try:
+        m = json.loads(line)
+    except json.JSONDecodeError:
+        return ""
+    if m.get("role") != "user":
+        return ""
+    content = m.get("content")
+    if isinstance(content, list):
+        content = " ".join(p.get("text", "") for p in content if p.get("type") == "text")
+    return " ".join(str(content or "").split())

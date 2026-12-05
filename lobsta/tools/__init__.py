@@ -59,11 +59,11 @@ def call(tools: dict[str, Tool], name: str, raw_args: str, turn: Turn) -> str:
         return f"Error: {type(e).__name__}: {e}"
 
 
-def build(config) -> dict[str, Tool]:
+def build(config, sandbox_ok: bool = True) -> dict[str, Tool]:
     """The tools enabled by the configuration. Deliberately few and non-overlapping: small models
     choose worse as the tool list grows. With the sandbox, python covers arithmetic; without it,
     calc does."""
     from lobsta.tools import calc, sandbox, web
-    tools = web.tools(config) if config.search != "none" else []
-    tools += sandbox.tools(config) if config.sandbox.enabled else [calc.TOOL]
+    tools = web.tools(config) if config.search.provider != "none" else []
+    tools += sandbox.tools(config) if config.sandbox.enabled and sandbox_ok else [calc.TOOL]
     return {t.name: t for t in tools}

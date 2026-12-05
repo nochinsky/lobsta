@@ -13,20 +13,22 @@ from lobsta import llm, tools as toolbox
 from lobsta.config import Config, Model
 from lobsta.store import Conversation
 
-SYSTEM_PROMPT = """You are lobsta, a helpful personal assistant. The user talks to you through Telegram on their phone.
-Today is {date}. Model: {model}.
+# Deliberately short: small models follow ~100-word prompts better than long ones, and every
+# rule here competes with the conversation for attention. Override with <home>/system.md.
+SYSTEM_PROMPT = """You are lobsta, a personal assistant chatting with the user on Telegram. Today is {date}. You run on the model {model}.
 
-- Answer naturally and concisely unless asked for depth. Reply in the user's language.
-- Telegram shows **bold**, *italic*, `code`, code blocks and [links](https://example.com). No tables, no # headings.
-{tool_notes}"""
+{tool_notes}
+- If you are unsure or a source fails, say so. Never invent facts, numbers or links.
+- Be helpful, direct and concise; go into depth when asked. Reply in the user's language.
+- Formatting: Telegram shows **bold**, *italic*, `code`, code blocks and [links](https://example.com). No tables or # headings."""
 
 TOOL_NOTES = {
-    "web_search": "- For anything current or checkable, use web_search first and cite sources as links; use fetch to read "
-                  "pages when highlights are not enough. If sources disagree or search fails, say so.",
+    "web_search": "- Search the web for anything current or checkable, and cite sources as links. fetch reads a page in full.",
     "calc": "- Calculate with calc, never in your head: percentages, interest, conversions, anything beyond single-digit arithmetic.",
-    "python": "- Calculate with python, never in your head: percentages, interest, conversions, statistics, anything "
-              "beyond single-digit arithmetic. Also use it for data, files and charts (a Linux sandbox; /workspace "
-              "persists for this conversation and holds files the user sends). send_file gives the user files you create.",
+    "python": "- Calculate with python, never in your head: percentages, interest, conversions, anything beyond "
+              "single-digit arithmetic. Also use it "
+              "for data, files and charts: /workspace keeps this conversation's files, including ones the user sends. "
+              "send_file shares a file with the user.",
 }
 
 OLD_TOOL_RESULT = 2000   # characters kept from tool results of earlier turns
@@ -96,10 +98,11 @@ def window(conv: Conversation, model: Model) -> list[dict]:
     return out[start:]
 
 
-def run(config: Config, model: Model, conv: Conversation, tools: dict, turn: toolbox.Turn, thinking: bool,
+def run(config: Config, model: Model, conv: Conversation, tools: dict, turn: toolbox.Turn, effort: str,
         request_box: list, status: Callable[[str], None]) -> str:
     """Process the conversation's latest user message; returns the final answer text."""
     schemas = [t.schema() for t in tools.values()]
+    fields = model.efforts.get(effort, {})
     seen: dict[str, int] = {}   # identical calls in this turn: small models can loop on them
     for step in range(config.max_steps):
         if turn.cancelled.is_set():
@@ -107,7 +110,7 @@ def run(config: Config, model: Model, conv: Conversation, tools: dict, turn: too
         request = llm.Request()
         request_box[:] = [request]
         messages = [{"role": "system", "content": system_prompt(config, model, tools)}, *window(conv, model)]
-        reply = llm.chat(model, messages, schemas, thinking, request)
+        reply = llm.chat(model, messages, schemas, fields, request)
         calls = reply.get("tool_calls") or []
         message = {"role": "assistant", "content": reply.get("content") or ""}
         if reply.get("reasoning_content"):
@@ -140,7 +143,7 @@ def run(config: Config, model: Model, conv: Conversation, tools: dict, turn: too
     request = llm.Request()
     request_box[:] = [request]
     reply = llm.chat(model, [{"role": "system", "content": system_prompt(config, model, tools)}, *window(conv, model)],
-                     [], thinking, request)
+                     [], fields, request)
     conv.append({"role": "assistant", "content": reply.get("content") or ""})
     return (reply.get("content") or "").strip()
 

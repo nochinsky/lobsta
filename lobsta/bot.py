@@ -1,7 +1,7 @@
 """The Telegram bot: one long-polling loop, one worker thread per chat.
 
-Only paired users in private chats are answered; other senders are ignored and logged.
-Commands are handled immediately; messages are queued per chat and processed in order.
+Only paired users in private chats are answered; other senders are ignored. Commands and button
+taps are handled at once (so /stop works mid-answer); messages are queued per chat, in order.
 """
 from __future__ import annotations
 
@@ -9,9 +9,8 @@ import logging
 import queue
 import threading
 import time
-from pathlib import Path
 
-from lobsta import agent, llm, tools as toolbox, __version__
+from lobsta import __version__, agent, llm, tools as toolbox
 from lobsta.access import Access
 from lobsta.config import Config
 from lobsta.store import Chat
@@ -20,28 +19,27 @@ from lobsta.tools import sandbox
 
 log = logging.getLogger("lobsta")
 
+COMMANDS = [("new", "New conversation"), ("sessions", "Earlier conversations"), ("model", "Switch model"),
+            ("effort", "Reasoning effort"), ("stop", "Stop the answer"), ("status", "Status"), ("help", "Help")]
+
 HELP = """🦞 lobsta {version}
 
-Just send text, photos or files. I can search the web{sandbox_note}.
+Send text, photos or files.{extra}
 
-/new – start a fresh conversation (new folder)
+/new – new conversation
+/sessions – continue an earlier one
+/model – switch model
+/effort – how hard the model thinks
 /stop – stop the current answer
-/model – show or switch the model
-/think on|off – reasoning (better) or fast
-/files – files in this conversation's folder
-/status – what is running"""
-
-COMMANDS = [("new", "Fresh conversation"), ("stop", "Stop the current answer"), ("model", "Show or switch model"),
-            ("think", "Reasoning on or off"), ("files", "Files in this conversation"), ("status", "Status"),
-            ("help", "Help")]
+/status – what's going on"""
 
 
 class Worker(threading.Thread):
     """Processes one chat's messages in order."""
 
-    def __init__(self, bot: "Bot", chat_id: int):
+    def __init__(self, bot: "Bot", chat_id: int, name: str):
         super().__init__(daemon=True, name=f"chat-{chat_id}")
-        self.bot, self.chat_id = bot, chat_id
+        self.bot, self.chat_id, self.name = bot, chat_id, name
         self.chat = Chat(bot.config.home / "chats", chat_id)
         self.inbox: queue.Queue = queue.Queue()
         self.turn: toolbox.Turn | None = None
@@ -52,11 +50,10 @@ class Worker(threading.Thread):
         return self.turn is not None
 
     def model(self):
-        models = self.bot.config.models
-        return models.get(self.chat.state.get("model")) or self.bot.config.default_model
+        return self.bot.config.models.get(self.chat.state.get("model")) or self.bot.config.default_model
 
-    def thinking(self) -> bool:
-        return self.chat.state.get("thinking", self.bot.config.default_thinking)
+    def effort(self) -> str:
+        return self.model().effort(self.chat.state.get("effort"))
 
     def stop(self) -> bool:
         turn = self.turn
@@ -73,64 +70,71 @@ class Worker(threading.Thread):
         while True:
             item = self.inbox.get()
             try:
-                if item == "new":
-                    self.new_conversation()
+                if isinstance(item, tuple):   # ("new",) or ("switch", id): conversation changes, in order
+                    self.change_conversation(*item)
                 else:
                     self.handle(item)
             except Exception:
                 log.exception("chat %s: unexpected error", self.chat_id)
-                self.bot.tg.quiet("sendMessage", chat_id=self.chat_id, text="⚠️ Internal error; see the log.")
+                self.bot.tg.quiet("sendMessage", chat_id=self.chat_id, text="⚠️ Internal error; see the terminal.")
 
-    def new_conversation(self):
+    def change_conversation(self, action: str, conversation_id: str = ""):
         old = self.chat.conversation()
-        if self.bot.config.sandbox.enabled:
-            threading.Thread(target=sandbox.get(self.bot.config.sandbox).remove, args=(f"{self.chat_id}-{old.id}",),
-                             daemon=True).start()
-        conv = self.chat.new_conversation()
-        self.bot.tg.send(self.chat_id, f"New conversation `{conv.id}`.")
+        if action == "new":
+            if not old.messages:
+                return self.bot.tg.send(self.chat_id, "This conversation is still empty — just write.")
+            self.chat.new_conversation()
+            self.bot.tg.send(self.chat_id, "🆕 New conversation.")
+        else:
+            conv = self.chat.switch(conversation_id)
+            if not conv:
+                return self.bot.tg.send(self.chat_id, "That conversation no longer exists.")
+            last = next((m["content"] for m in reversed(conv.messages)
+                         if m["role"] == "assistant" and isinstance(m.get("content"), str) and m["content"].strip()), "")
+            preview = f"\n\nLast reply:\n{last[:300]}{'…' if len(last) > 300 else ''}" if last else ""
+            self.bot.tg.send(self.chat_id, f"↩️ Back in “{summary_title(self.chat, conv.id)}”.{preview}")
+        if self.bot.config.sandbox.enabled and old.id != self.chat.conversation().id:
+            threading.Thread(target=sandbox.get(self.bot.config.sandbox).remove,
+                             args=(f"{self.chat_id}-{old.id}",), daemon=True).start()
 
     def user_message(self, msg: dict) -> dict | None:
-        """Build the stored user message; saves photos and files into the workspace."""
+        """The stored user message; photos and files are saved into the workspace."""
         tg, conv = self.bot.tg, self.chat.conversation()
         text = (msg.get("text") or msg.get("caption") or "").strip()
         parts, notes = [], []
         if msg.get("photo"):
-            best = msg["photo"][-1]
-            path = agent.save_upload(conv, f"photo-{msg['message_id']}.jpg", tg.download(best["file_id"]))
+            path = agent.save_upload(conv, f"photo-{msg['message_id']}.jpg", tg.download(msg["photo"][-1]["file_id"]))
             parts.append({"type": "image_file", "path": f"workspace/{path.name}"})
         doc = msg.get("document") or msg.get("audio") or msg.get("video")
         if doc:
             try:
-                name = doc.get("file_name") or f"file-{msg['message_id']}"
-                path = agent.save_upload(conv, name, tg.download(doc["file_id"]))
+                path = agent.save_upload(conv, doc.get("file_name") or f"file-{msg['message_id']}", tg.download(doc["file_id"]))
                 if (doc.get("mime_type") or "").startswith("image/"):
                     parts.append({"type": "image_file", "path": f"workspace/{path.name}"})
                 else:
                     notes.append(f"[The user sent a file, saved as /workspace/{path.name} ({path.stat().st_size} bytes).]")
             except TelegramError as e:
-                notes.append(f"[The user sent a file that could not be downloaded: {e} (Telegram bots get files up to 20 MB).]")
+                notes.append(f"[The user sent a file that could not be downloaded: {e} (bots get files up to 20 MB).]")
         if msg.get("voice"):
             notes.append("[The user sent a voice message; voice is not supported yet. Ask them to type.]")
         if not (text or parts or notes):
             return None
         body = "\n".join(filter(None, [text, *notes])) or "(see attachment)"
-        if parts:
-            return {"role": "user", "content": [{"type": "text", "text": body}, *parts]}
-        return {"role": "user", "content": body}
+        return {"role": "user", "content": [{"type": "text", "text": body}, *parts]} if parts else {"role": "user", "content": body}
 
     def handle(self, msg: dict):
-        tg, cfg = self.bot.tg, self.bot.config
+        tg = self.bot.tg
         user = self.user_message(msg)
         if not user:
-            tg.send(self.chat_id, "I can read text, photos and files.")
-            return
+            return tg.send(self.chat_id, "I can read text, photos and files.")
         conv = self.chat.conversation()
         conv.append(user)
-        model = self.model()
-        status_id = None
+        model, effort = self.model(), self.effort()
+        status_id, used = None, []
 
         def status(line: str):
             nonlocal status_id
+            used.append(line.split(" ")[0])
             if status_id:
                 tg.quiet("editMessageText", chat_id=self.chat_id, message_id=status_id, text=line[:200])
             else:
@@ -149,28 +153,47 @@ class Worker(threading.Thread):
         tg.quiet("sendChatAction", chat_id=self.chat_id, action="typing")
         threading.Thread(target=typing, daemon=True).start()
         begin = time.time()
+        outcome = "answered"
         try:
-            answer = agent.run(cfg, model, conv, self.bot.tools, turn, self.thinking(), self.request, status)
-            log.info("chat %s: answered in %.0fs on %s", self.chat_id, time.time() - begin, model.name)
-            reply = answer or "(empty answer — try again, /think off, or /new)"
+            answer = agent.run(self.bot.config, model, conv, self.bot.tools, turn, effort, self.request, status)
+            reply = answer or "(empty answer — try again, a lower /effort, or /new)"
         except llm.Cancelled:
-            reply = "Stopped."
+            reply, outcome = "Stopped.", "stopped"
+        except llm.Unreachable:
+            reply, outcome = (f"⚠️ Can't reach the model server for {model.name} ({model.base_url}). Is it running? "
+                              "Send your message again when it is."), "model server unreachable"
         except llm.LLMError as e:
-            log.warning("chat %s: model error: %s", self.chat_id, e)
-            reply = f"⚠️ Model error ({model.name}): {self.bot.redact(str(e))[:500]}"
+            reply, outcome = f"⚠️ Model error ({model.name}): {self.bot.redact(str(e))[:500]}", "model error"
+            log.warning("model error: %s", e)
         finally:
             done.set()
             self.turn, self.request = None, []
         if status_id:
             tg.quiet("deleteMessage", chat_id=self.chat_id, message_id=status_id)
         tg.send(self.chat_id, reply)
+        tools = " ".join(used) + " · " if used else ""
+        log.info("%s › %s%s in %.0fs (%s%s)", self.name, tools, outcome, time.time() - begin, model.name,
+                 f", {effort}" if effort else "")
+
+
+def summary_title(chat: Chat, conversation_id: str) -> str:
+    for s in chat.conversations(limit=1000):
+        if s.id == conversation_id:
+            return s.title[:60]
+    return conversation_id
+
+
+def when(conversation_id: str) -> str:
+    """'Dec 5, 14:02' from a conversation id (YYYYmmdd-HHMMSS)."""
+    t = time.strptime(conversation_id, "%Y%m%d-%H%M%S")
+    return f"{time.strftime('%b', t)} {t.tm_mday}, {time.strftime('%H:%M', t)}"
 
 
 class Bot:
-    def __init__(self, config: Config):
+    def __init__(self, config: Config, sandbox_ok: bool = True):
         self.config = config
         self.tg = Telegram(config.telegram_token)
-        self.tools = toolbox.build(config)
+        self.tools = toolbox.build(config, sandbox_ok)
         self.access = Access(config.home)
         self.workers: dict[int, Worker] = {}
         self.secrets = config.secrets()
@@ -180,60 +203,56 @@ class Bot:
             text = text.replace(s, "<redacted>")
         return text
 
-    def worker(self, chat_id: int) -> Worker:
+    def worker(self, chat_id: int, name: str = "") -> Worker:
         w = self.workers.get(chat_id)
         if not w:
-            w = self.workers[chat_id] = Worker(self, chat_id)
+            w = self.workers[chat_id] = Worker(self, chat_id, name or str(chat_id))
             w.start()
         return w
 
     def help(self) -> str:
-        note = ", run Python and shell commands in a sandbox, and send you files" if "python" in self.tools else ""
-        return HELP.format(version=__version__, sandbox_note=note)
+        can = [text for tool, text in [("web_search", "search the web"),
+                                       ("python", "run Python for exact maths, files and charts")]
+               if tool in self.tools]
+        return HELP.format(version=__version__, extra=f" I can {' and '.join(can)}." if can else "")
 
-    def command(self, msg: dict, text: str):
+    def buttons(self, chat_id: int, text: str, rows: list[list[tuple[str, str]]]):
+        keyboard = [[{"text": label[:64], "callback_data": data[:64]} for label, data in row] for row in rows]
+        return self.tg.call("sendMessage", chat_id=chat_id, text=text, reply_markup={"inline_keyboard": keyboard})
+
+    # ---- commands ----
+    def command(self, msg: dict, text: str, w: Worker):
         chat_id = msg["chat"]["id"]
         cmd, _, arg = text.partition(" ")
         cmd, arg = cmd.split("@")[0].lower(), arg.strip()
-        w = self.worker(chat_id)
         if cmd in ("/start", "/help"):
             return self.tg.send(chat_id, self.help())
-        if cmd == "/stop":
-            return self.tg.send(chat_id, "Stopping…" if w.stop() else "Nothing is running.")
         if cmd == "/new":
             w.stop()
-            return w.inbox.put("new")
-        if cmd == "/think":
-            on = arg.lower() not in ("off", "0", "no", "false")
-            w.chat.state["thinking"] = on
-            w.chat.save()
-            return self.tg.send(chat_id, "Reasoning on." if on else "Reasoning off (fast).")
+            return w.inbox.put(("new",))
+        if cmd == "/stop":
+            return self.tg.send(chat_id, "Stopping…" if w.stop() else "Nothing is running.")
+        if cmd == "/sessions":
+            current = w.chat.conversation().id
+            items = w.chat.conversations()
+            if not items:
+                return self.tg.send(chat_id, "No earlier conversations yet.")
+            rows = [[(f"{'▶ ' if s.id == current else ''}{when(s.id)} · {s.title[:40]}", f"s:{s.id}")] for s in items]
+            return self.buttons(chat_id, "Your conversations (newest first). Tap one to continue it:", rows)
         if cmd == "/model":
-            if arg:
-                if arg not in self.config.models:
-                    return self.tg.send(chat_id, f"No model `{arg}`. Send /model for the list.")
-                w.chat.state["model"] = arg
-                w.chat.save()
-                return self.tg.send(chat_id, f"Model: **{arg}**.")
             current = w.model().name
-            lines = [f"{'▶' if n == current else '•'} `{n}` – {m.model} @ {m.base_url}" for n, m in self.config.models.items()]
-            return self.tg.send(chat_id, "Models (switch with /model NAME):\n" + "\n".join(lines))
-        if cmd == "/files":
-            ws = w.chat.conversation().workspace
-            files = sorted(p for p in ws.rglob("*") if p.is_file())
-            if not files:
-                return self.tg.send(chat_id, "No files in this conversation yet.")
-            listing = "\n".join(f"`{p.relative_to(ws).as_posix()}` ({p.stat().st_size:,} B)" for p in files[:40])
-            more = f"\n… and {len(files) - 40} more" if len(files) > 40 else ""
-            return self.tg.send(chat_id, f"/workspace:\n{listing}{more}")
+            names = list(self.config.models)
+            rows = [[(f"{'▶ ' if n == current else ''}{n}", f"m:{i}")] for i, n in enumerate(names)]
+            return self.buttons(chat_id, f"Model: {current}. Switch to:", rows)
+        if cmd == "/effort":
+            model, current = w.model(), w.effort()
+            if not model.efforts:
+                return self.tg.send(chat_id, f"{model.name} has no effort levels (see effort in config.toml).")
+            row = [(f"{'▶ ' if e == current else ''}{e}", f"e:{e}") for e in model.efforts]
+            return self.buttons(chat_id, f"Reasoning effort for {model.name}: {current}. Higher is smarter but slower.",
+                                [row[i:i + 4] for i in range(0, len(row), 4)])
         if cmd == "/status":
-            conv = w.chat.conversation()
-            return self.tg.send(chat_id, "\n".join([
-                f"Model: **{w.model().name}** · reasoning {'on' if w.thinking() else 'off'}",
-                f"Conversation: `{conv.id}` ({len(conv.messages)} messages)",
-                f"Tools: {', '.join(self.tools)}",
-                "Working on a reply." if w.busy else "Idle.",
-            ]))
+            return self.tg.send(chat_id, self.status(w))
         if cmd == "/pair":
             if arg.lower() == "new":
                 code = self.access.new_code()
@@ -241,28 +260,75 @@ class Bot:
             return self.tg.send(chat_id, "This account is already paired.")
         return self.tg.send(chat_id, self.help())
 
+    def status(self, w: Worker) -> str:
+        from lobsta.llm import list_models
+        model, conv = w.model(), w.chat.conversation()
+        try:
+            server = "✓ reachable" if model.model in list_models(model.base_url, model.api_key, timeout=4) else \
+                "⚠️ reachable, but it doesn't list this model"
+        except Exception:
+            server = "✗ not reachable"
+        files = sum(1 for p in conv.workspace.rglob("*") if p.is_file())
+        title = summary_title(w.chat, conv.id) if conv.messages else "new"
+        return "\n".join([
+            f"🦞 lobsta {__version__}",
+            f"Model: **{model.name}**{f' · effort **{w.effort()}**' if w.effort() else ''}",
+            f"Server: {server} ({model.base_url})",
+            f"Conversation: {title} · {len(conv.messages)} messages · {files} files",
+            f"Tools: {', '.join(self.tools)}",
+            "Working on a reply." if w.busy else "Idle.",
+        ])
+
+    def callback(self, cb: dict, w: Worker):
+        chat_id, data = cb["message"]["chat"]["id"], cb.get("data", "")
+        kind, _, value = data.partition(":")
+        note = ""
+        if kind == "s":
+            w.stop()
+            w.inbox.put(("switch", value))
+        elif kind == "m":
+            names = list(self.config.models)
+            if value.isdigit() and int(value) < len(names):
+                w.chat.state["model"] = names[int(value)]
+                w.chat.save()
+                note = f"Model: {names[int(value)]}" + (f" · effort {w.effort()}" if w.effort() else "")
+        elif kind == "e" and value in w.model().efforts:
+            w.chat.state["effort"] = value
+            w.chat.save()
+            note = f"Effort: {value}"
+        self.tg.quiet("answerCallbackQuery", callback_query_id=cb["id"], **({"text": note} if note else {}))
+        if note:   # replace the buttons with the choice
+            self.tg.quiet("editMessageText", chat_id=chat_id, message_id=cb["message"]["message_id"], text=f"✓ {note}")
+        elif kind == "s":
+            self.tg.quiet("deleteMessage", chat_id=chat_id, message_id=cb["message"]["message_id"])
+
+    # ---- updates ----
     def update(self, update: dict, allowed: set[str]):
-        msg = update.get("message")
-        if not msg or "from" not in msg:
+        cb = update.get("callback_query")
+        msg = update.get("message") or (cb or {}).get("message")
+        sender = (cb or update.get("message") or {}).get("from")
+        if not msg or not sender:
             return
-        chat_id, user_id = msg["chat"]["id"], str(msg["from"]["id"])
+        chat_id, user_id = msg["chat"]["id"], str(sender["id"])
         if msg["chat"].get("type") != "private":
-            log.info("ignored %s chat", msg["chat"].get("type"))
             return
-        text = (msg.get("text") or "").strip()
+        text = (update.get("message") or {}).get("text", "").strip()
         if user_id not in allowed:
             if text.lower().startswith("/pair"):
                 result = self.access.pair(user_id, text.partition(" ")[2])
-                log.info("pairing attempt by user id %s: %s", user_id, result)
+                log.info("pairing attempt by Telegram user %s: %s", user_id, result)
                 if result == "paired":
                     self.tg.send(chat_id, "Paired. 🦞\n\n" + self.help())
             else:
-                log.info("ignored message from unpaired user id %s", user_id)
+                log.info("ignored a message from unpaired Telegram user %s", user_id)
             return
-        if text.startswith("/"):
-            self.command(msg, text)
+        w = self.worker(chat_id, sender.get("first_name") or sender.get("username") or user_id)
+        if cb:
+            self.callback(cb, w)
+        elif text.startswith("/"):
+            self.command(msg, text, w)
         else:
-            self.worker(chat_id).inbox.put(msg)
+            w.inbox.put(msg)
 
     def janitor(self):
         box = sandbox.get(self.config.sandbox)
@@ -274,21 +340,20 @@ class Bot:
                 log.exception("sandbox cleanup failed")
 
     def run(self):
-        me = self.tg.call("getMe")
-        log.info("lobsta %s started as @%s; models: %s; tools: %s", __version__, me["username"],
-                 ", ".join(self.config.models), ", ".join(self.tools))
-        if code := self.access.ensure_code():
-            log.info('not paired yet: send "/pair %s" to @%s', code, me["username"])
         self.tg.quiet("setMyCommands", commands=[{"command": c, "description": d} for c, d in COMMANDS])
-        if self.config.sandbox.enabled:
+        if "python" in self.tools:
             threading.Thread(target=self.janitor, daemon=True).start()
         offset, backoff = 0, 1
         while True:
             try:
-                updates = self.tg.call("getUpdates", _timeout=70, timeout=50, offset=offset, allowed_updates=["message"])
+                updates = self.tg.call("getUpdates", _timeout=70, timeout=50, offset=offset,
+                                       allowed_updates=["message", "callback_query"])
                 backoff = 1
             except TelegramError as e:
-                log.warning("poll error: %s", self.redact(str(e)))
+                if "conflict" in str(e).lower():
+                    raise SystemExit("Another program is using this bot token right now (another lobsta?). "
+                                     "Stop it, then start lobsta again.") from None
+                log.warning("Telegram: %s (retrying)", self.redact(str(e)))
                 time.sleep(e.retry_after or backoff)
                 backoff = min(backoff * 2, 60)
                 continue

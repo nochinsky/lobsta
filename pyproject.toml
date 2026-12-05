@@ -1,16 +1,33 @@
 [build-system]
-requires = ["setuptools>=69"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "lobsta"
-version = "0.1.0"
-description = "A small self-hosted Telegram assistant for any OpenAI-compatible model: web search, and a Docker sandbox per conversation."
+version = "0.2.0"
+description = "Your own AI assistant on Telegram, with any OpenAI-compatible model: web search and a Python sandbox per conversation."
 readme = "README.md"
 license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = []   # standard library only
-classifiers = ["Operating System :: POSIX :: Linux", "Operating System :: MacOS", "Programming Language :: Python :: 3"]
+keywords = ["telegram", "llm", "assistant", "local-llm", "llama.cpp", "ollama", "openai", "self-hosted"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Communications :: Chat",
+]
+
+[project.urls]
+Homepage = "https://github.com/nochinsky/lobsta"
+Documentation = "https://github.com/nochinsky/lobsta#readme"
+Issues = "https://github.com/nochinsky/lobsta/issues"
+Changelog = "https://github.com/nochinsky/lobsta/blob/main/CHANGELOG.md"
 
 [project.scripts]
 lobsta = "lobsta.cli:main"

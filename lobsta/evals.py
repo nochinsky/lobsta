@@ -44,11 +44,18 @@ def judge(case: dict, available: set[str], used: list[str], answer: str, workspa
     return problems
 
 
-def run(config: Config, model_name: str | None, thinking: bool, only: list[str] | None = None) -> int:
+def run(config: Config, model_name: str | None, effort: str | None, only: list[str] | None = None) -> int:
+    if model_name and model_name not in config.models:
+        print(f"No model {model_name!r}; configured: {', '.join(config.models)}")
+        return 1
     model = config.models[model_name] if model_name else config.default_model
-    tools = toolbox.build(config)
+    if effort and effort not in model.efforts:
+        print(f"{model.name} has no effort {effort!r}; it has: {', '.join(model.efforts) or 'none'}")
+        return 1
+    effort = model.effort(effort)
+    tools = toolbox.build(config, sandbox_ok=not (config.sandbox.enabled and sandbox.get(config.sandbox).check()))
     cases = [c for c in load_cases() if not only or c["name"] in only]
-    print(f"model {model.name} ({model.model}) · reasoning {'on' if thinking else 'off'} · tools: {', '.join(tools)}")
+    print(f"model {model.name} ({model.model}) · effort {effort or '-'} · tools: {', '.join(tools)}")
     print(f"{len(cases)} cases\n")
     passed = skipped = 0
     total_steps = total_time = 0.0
@@ -63,7 +70,7 @@ def run(config: Config, model_name: str | None, thinking: bool, only: list[str] 
                                 send_file=lambda p, c: sent.append(p.name))
             start = time.time()
             try:
-                answer = agent.run(config, model, conv, tools, turn, thinking, [], lambda s: None)
+                answer = agent.run(config, model, conv, tools, turn, effort, [], lambda s: None)
             except llm.LLMError as e:
                 answer, error = "", str(e)
             else:

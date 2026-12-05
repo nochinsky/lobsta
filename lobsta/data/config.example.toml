@@ -1,51 +1,56 @@
-# lobsta configuration: <LOBSTA_HOME>/config.toml (default ~/.lobsta/config.toml).
+# lobsta configuration: ~/.lobsta/config.toml (or $LOBSTA_HOME/config.toml).
 # `lobsta setup` writes one for you; this file documents every option.
-# Relative paths are relative to LOBSTA_HOME.
+# Relative paths are relative to the config's folder. Restart lobsta after changes.
 
 [telegram]
 token_file = "telegram-token"          # the bot token from @BotFather; keep it private
 
-# ---- Models: one table each. The first is the default; /model NAME switches per chat. ----
-# Any OpenAI-compatible server works: llama.cpp, Ollama, LM Studio, vLLM, OpenRouter, OpenAI...
+# ---- Models: one table each. The first is the default; /model switches per chat. ----
+# Any OpenAI-compatible server: llama.cpp, Ollama, LM Studio, vLLM, OpenRouter, OpenAI, ...
 [models.qwen4]
 base_url = "http://127.0.0.1:8080/v1"
-model = "qwen4-35b"                    # the id the server expects (see: lobsta doctor)
-api_key_file = "C:/path/to/key.txt"    # or api_key = "..." or api_key_env = "VARIABLE"; omit if none
-context = 262144                       # tokens; lobsta keeps history within ~60% of it
+model = "qwen4-35b"                    # the id the server uses (lobsta doctor lists them)
+api_key_file = "/path/to/key.txt"      # or api_key = "..." or api_key_env = "VARIABLE"; omit if none
+context = 262144                       # tokens; lobsta keeps the history within ~60% of it
 vision = true                          # the model accepts images
 timeout = 900                          # seconds per request (includes loading a sleeping model)
-extra = { temperature = 0.7 }          # optional: extra request fields sent every time
+# extra = { temperature = 0.7 }        # request fields sent every time (usually set on the server)
 
-[models.qwen4.thinking]                # request fields for /think on and /think off
-on = { chat_template_kwargs = { enable_thinking = true } }    # Qwen-style templates
-off = { chat_template_kwargs = { enable_thinking = false } }
-# OpenAI-style reasoning models instead:
-# on = { reasoning_effort = "high" }
-# off = { reasoning_effort = "minimal" }
+# Reasoning effort: /effort shows these levels, in this order. Each level is just the request
+# fields to send; servers differ, so pick the style yours understands.
+default_effort = "high"
+[models.qwen4.effort]
+off = { chat_template_kwargs = { enable_thinking = false } }       # llama.cpp / vLLM, Qwen-style
+low = { chat_template_kwargs = { reasoning_effort = "low" } }      # only if the template supports it
+high = { chat_template_kwargs = { reasoning_effort = "high" } }
 
-# [models.gpt]
-# base_url = "https://api.openai.com/v1"
-# model = "gpt-5-mini"
-# api_key_env = "OPENAI_API_KEY"
-# context = 400000
-# vision = true
+# OpenAI, OpenRouter, Ollama, LM Studio: the standard field.
+# [models.gpt.effort]
+# low = { reasoning_effort = "low" }
+# medium = { reasoning_effort = "medium" }
+# high = { reasoning_effort = "high" }
 
-# ---- Sandbox: the python tool runs in a Docker container per conversation ----
-[sandbox]
-enabled = true
-docker = "docker"                      # command used to call Docker, e.g. "sudo docker" or "podman"
-image = "lobsta-sandbox:1"             # built by: lobsta sandbox build
-network = true                         # internet inside the sandbox (pip install, downloads)
-memory = "2g"
-cpus = 2
-timeout = 120                          # seconds per python call
-idle_minutes = 15                      # remove idle containers (workspace files stay)
+# [models.llama]
+# base_url = "http://127.0.0.1:11434/v1"   # Ollama
+# model = "llama3.1:8b"
+# context = 32768
 
 # ---- Web search and page reading ----
 [search]
-provider = "exa"                       # Exa's free MCP endpoint (no key); "none" disables web tools
-# exa_api_key_file = "exa-key"         # optional: higher rate limits
+provider = "exa"                       # exa (free, no key) | brave | searxng | none
+# exa_api_key_file = "exa-key"         # optional: higher Exa limits
+# brave_api_key = "..."                # provider = "brave" (https://brave.com/search/api/)
+# searxng_url = "http://127.0.0.1:8888"   # provider = "searxng" (JSON output must be enabled)
+
+# ---- Sandbox: the python tool runs in a Docker container per conversation (with internet) ----
+[sandbox]
+enabled = true                         # false: no python; a calculator tool instead
+docker = "docker"                      # how to call Docker, e.g. "sudo docker" or "podman"
+image = "lobsta-sandbox:1"             # lobsta sandbox build
+memory = "2g"
+cpus = 2
+timeout = 120                          # seconds per python call
+idle_minutes = 15                      # remove idle containers (files stay)
 
 [agent]
 max_steps = 8                          # model calls per message before it must answer
-default_thinking = true                # /think state for new chats

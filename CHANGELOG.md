@@ -1,0 +1,31 @@
+# Changelog
+
+All notable changes. Versions follow [semantic versioning](https://semver.org/); before 1.0,
+minor versions may change the config format (old formats keep loading where possible).
+
+## 0.2.0 — 2026-12-05
+
+### Changed
+- **lobsta is a foreground command.** `lobsta` runs the bot in the terminal (Ctrl+C stops) and
+  runs setup first if needed. Removed the systemd service and `start`/`stop`/`restart`/`status`.
+- Telegram commands: `/new`, `/sessions` (tap to continue an earlier conversation), `/model`
+  and `/effort` (tap to switch), `/stop`, `/status`, `/help`. Removed `/think` and `/files`.
+- Reasoning effort replaces the on/off switch: each model lists its levels as request fields
+  (`[models.X.effort]`, `default_effort`). Old `[models.X.thinking]` configs still load.
+- Shorter system prompt with tool rules first (measured with `lobsta eval`).
+- The sandbox always has internet; the `network` option is gone (ignored if present).
+
+### Added
+- `lobsta setup` finds local model servers (llama.cpp, Ollama, LM Studio, vLLM), handles API
+  keys, effort presets, several models, and WSL networking; re-running it adds a model.
+- `lobsta doctor` explains fixes (WSL mirrored networking, Docker permissions, missing image).
+- `lobsta config` opens the config in your editor and validates it.
+- `lobsta eval --effort LEVEL`.
+- Search providers: Brave Search API and SearXNG, besides Exa.
+- Clear replies when a model server is unreachable; startup banner with every check.
+- Setup pulls the published sandbox image when available, else builds it.
+
+## 0.1.0 — 2026-12-05
+
+First version: Telegram bot for OpenAI-compatible models with web search (Exa), a Python sandbox
+per conversation, pairing codes, `lobsta eval`, and a systemd service.
