@@ -178,6 +178,18 @@ class SearchProviders(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_fetch_refuses_local_and_private_addresses(self):
+        from lobsta.tools import web
+        for url in ["http://127.0.0.1:8080/v1/models", "http://localhost/", "http://192.168.1.1/admin",
+                    "http://10.0.0.5/", "http://169.254.169.254/latest/meta-data/", "http://[::1]:8080/",
+                    "http://[::ffff:127.0.0.1]/", "http://0.0.0.0/", "file:///etc/passwd"]:
+            with self.assertRaises(ValueError, msg=url):
+                web.direct_fetch(url, 1000)
+        web.check_public("https://93.184.215.14/")   # a public address is fine
+        redirect = web._PublicRedirects()
+        with self.assertRaises(ValueError):   # a public page redirecting to a local one
+            redirect.redirect_request(None, None, 302, "Found", {}, "http://127.0.0.1:8080/")
+
 
 class Conversations(unittest.TestCase):
     def test_persist_and_new(self):

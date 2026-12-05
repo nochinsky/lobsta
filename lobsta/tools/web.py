@@ -7,8 +7,10 @@ read a page, fetch downloads it directly and converts it to plain text."""
 from __future__ import annotations
 
 import html.parser
+import ipaddress
 import json
 import re
+import socket
 import urllib.error
 import urllib.request
 from urllib.parse import urlencode, urlsplit
@@ -77,11 +79,37 @@ def html_to_text(page: str) -> str:
     return re.sub(r"\n\s*\n+", "\n\n", text).strip()
 
 
-def direct_fetch(url: str, max_chars: int) -> str:
-    if urlsplit(url).scheme not in ("http", "https"):
+def check_public(url: str):
+    """fetch runs on this machine, so it only reads the public web: a page the model read must
+    not be able to send it to services on this machine or the local network."""
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ValueError("only http(s) URLs")
+    try:
+        addresses = {info[4][0] for info in socket.getaddrinfo(parts.hostname, parts.port or 80)}
+    except (socket.gaierror, UnicodeError):
+        raise ValueError(f"cannot resolve {parts.hostname}") from None
+    for address in addresses:
+        ip = ipaddress.ip_address(address.split("%")[0])
+        if ip.version == 6 and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        if not ip.is_global:
+            raise ValueError(f"{parts.hostname} is a local or private address; fetch reads public web pages only")
+
+
+class _PublicRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        check_public(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_opener = urllib.request.build_opener(_PublicRedirects)
+
+
+def direct_fetch(url: str, max_chars: int) -> str:
+    check_public(url)
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html,text/plain,*/*;q=0.5"})
-    with urllib.request.urlopen(req, timeout=30) as r:
+    with _opener.open(req, timeout=30) as r:
         kind = r.headers.get_content_type()
         raw = r.read(3_000_000)
         charset = r.headers.get_content_charset() or "utf-8"
