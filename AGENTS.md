@@ -13,7 +13,7 @@ A self-hosted Telegram assistant for OpenAI-compatible models, run as a foregrou
 ```sh
 python3 -m unittest discover -s tests -t .   # unit tests; must pass, no network
 python3 -m lobsta doctor                     # config, models, Telegram, search, sandbox
-python3 -m lobsta eval [--effort LEVEL]      # end to end against the user's real config (no Telegram)
+python3 -m lobsta eval [--model NAME]        # end to end against the user's real config (no Telegram)
 python3 -m lobsta                            # run the bot (foreground)
 ```
 
@@ -30,8 +30,9 @@ is a launcher for that checkout. From Windows: `wsl -d Ubuntu -- bash -lc "lobst
   `tools/sandbox.py` (Docker). Tools must not reach outside the conversation's workspace. The
   sandbox has internet on purpose; don't add an option to disable it.
 - **Tools and prompt are measured.** Keep the tool set minimal and non-overlapping. Any change
-  to a tool description or the system prompt needs `lobsta eval` before and after (at the
-  default effort and at `off`), and a new behaviour needs a case in `lobsta/data/evals.toml`.
+  to a tool description or the system prompt needs `lobsta eval` before and after (it's a smoke
+  test: run it twice when a result looks off), and a new behaviour needs a case in
+  `lobsta/data/evals.toml`. Thinking and sampling belong to the server, not to lobsta.
 - **Secrets:** never print, log, commit or paste `~/.lobsta/telegram-token`, API keys or
   `allowed-users`. Log lines go through the redaction filter; never log message text.
 - **State is plain files** under `LOBSTA_HOME`. Changing a file format needs backward-compatible

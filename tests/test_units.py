@@ -84,11 +84,9 @@ class Configuration(unittest.TestCase):
             self.assertEqual(c.telegram_token, "123:abc")
             a = c.default_model
             self.assertEqual((a.name, a.base_url, a.api_key), ("a", "http://x/v1", "secret-key"))
-            self.assertEqual(list(a.efforts), ["off", "high"])
-            self.assertEqual(a.effort(None), "high")
-            self.assertEqual(a.effort("off"), "off")
-            self.assertEqual(a.effort("bogus"), "high")
-            self.assertEqual(c.models["b"].effort(None), "")
+            # 0.2 effort levels: the default level's fields are sent every time
+            self.assertEqual(a.extra, {"reasoning_effort": "high"})
+            self.assertEqual(c.models["b"].extra, {})
             self.assertIn("secret-key", c.secrets())
             self.assertFalse(c.sandbox.enabled)
             self.assertEqual(c.search.provider, "exa")
@@ -99,8 +97,14 @@ class Configuration(unittest.TestCase):
                                   'on = { chat_template_kwargs = { enable_thinking = true } }\n'
                                   'off = { chat_template_kwargs = { enable_thinking = false } }\n')
             q = load(Path(d)).default_model
-            self.assertEqual(list(q.efforts), ["off", "on"])
-            self.assertEqual(q.effort(None), "on")
+            self.assertEqual(q.extra, {"chat_template_kwargs": {"enable_thinking": True}})
+
+    def test_effort_levels_without_default_and_extra_wins(self):
+        with tempfile.TemporaryDirectory() as d:
+            write_config(Path(d), '[models.q]\nbase_url = "http://x"\nmodel = "q"\nextra = { temperature = 0.5 }\n'
+                                  '[models.q.effort]\nlow = { reasoning_effort = "low", temperature = 1.0 }\n'
+                                  'high = { reasoning_effort = "high" }\n')
+            self.assertEqual(load(Path(d)).default_model.extra, {"reasoning_effort": "low", "temperature": 0.5})
 
     def test_errors(self):
         with tempfile.TemporaryDirectory() as d:
@@ -109,23 +113,18 @@ class Configuration(unittest.TestCase):
             write_config(Path(d), '[models.a]\nbase_url = "http://x"\nmodel = "m"\n[search]\nprovider = "brave"\n')
             with self.assertRaisesRegex(ConfigError, "brave_api_key"):
                 load(Path(d))
-            write_config(Path(d), '[models.a]\nbase_url = "http://x"\nmodel = "m"\ndefault_effort = "max"\n')
-            with self.assertRaisesRegex(ConfigError, "default_effort"):
-                load(Path(d))
 
     def test_setup_writes_loadable_sections(self):
         from lobsta.cli import model_section, toml_key
         self.assertEqual(toml_key("qwen4"), "qwen4")
         self.assertEqual(toml_key("llama3.1:8b"), '"llama3.1:8b"')
-        for preset in ("none", "openai", "on-off"):
-            with tempfile.TemporaryDirectory() as d:
-                section = model_section("llama3.1:8b", "http://127.0.0.1:11434/v1", "llama3.1:8b", 8192, True,
-                                        preset, api_key='k"ey')
-                write_config(Path(d), section)
-                m = load(Path(d)).default_model
-                self.assertEqual((m.name, m.model, m.api_key, m.context, m.vision), ("llama3.1:8b", "llama3.1:8b", 'k"ey', 8192, True))
-                self.assertEqual(bool(m.efforts), preset != "none")
-                tomllib.loads(section)
+        with tempfile.TemporaryDirectory() as d:
+            section = model_section("llama3.1:8b", "http://127.0.0.1:11434/v1", "llama3.1:8b", 8192, True, api_key='k"ey')
+            write_config(Path(d), section)
+            m = load(Path(d)).default_model
+            self.assertEqual((m.name, m.model, m.api_key, m.context, m.vision), ("llama3.1:8b", "llama3.1:8b", 'k"ey', 8192, True))
+            self.assertEqual(m.extra, {})
+            tomllib.loads(section)
 
 
 class ToolSet(unittest.TestCase):

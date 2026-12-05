@@ -3,7 +3,7 @@
     lobsta            run the bot in this terminal (Ctrl+C stops); runs setup first if needed
     lobsta setup      configure Telegram, model servers, search and the sandbox
     lobsta doctor     check everything and explain how to fix problems
-    lobsta eval       score a model on realistic messages
+    lobsta eval       check that a model works with lobsta (realistic messages)
     lobsta config     open the configuration in your editor (--path: print its path)
     lobsta sandbox    build the sandbox image / remove sandbox containers
 """
@@ -206,8 +206,7 @@ def cmd_doctor(args) -> int:
     for m in config.models.values():
         state, ids = probe(m.base_url, m.api_key, timeout=5)
         if state == "ok" and m.model in ids:
-            efforts = f"; effort: {', '.join(m.efforts)}" if m.efforts else "; no effort levels"
-            line(True, f"model {m.name}", f"{m.model} @ {m.base_url}{efforts}")
+            line(True, f"model {m.name}", f"{m.model} @ {m.base_url}")
         elif state == "ok":
             line(False, f"model {m.name}", f"the server doesn't list {m.model!r}; it has: {', '.join(ids[:8])}")
         elif state == "key":
@@ -232,7 +231,7 @@ def cmd_eval(args) -> int:
     from lobsta import evals
     config = cfgmod.load(args.home)
     only = [s.strip() for s in args.only.split(",")] if args.only else None
-    return evals.run(config, args.model, args.effort, only)
+    return evals.run(config, args.model, only)
 
 
 def cmd_config(args) -> int:
@@ -270,18 +269,6 @@ def cmd_sandbox(args) -> int:
 
 
 # ---------- setup ----------
-EFFORT_PRESETS = {
-    "none": ({}, ""),
-    "openai": ({"low": {"reasoning_effort": "low"}, "medium": {"reasoning_effort": "medium"},
-                "high": {"reasoning_effort": "high"}}, "medium"),
-    "on-off": ({"off": {"chat_template_kwargs": {"enable_thinking": False}},
-                "on": {"chat_template_kwargs": {"enable_thinking": True}}}, "on"),
-}
-EFFORT_CHOICES = [
-    ("none", "none — the model doesn't reason, or you don't want to switch it"),
-    ("openai", "low / medium / high — OpenAI, OpenRouter, Ollama, LM Studio (reasoning_effort)"),
-    ("on-off", "off / on — Qwen-style models on llama.cpp, vLLM or SGLang (enable_thinking)"),
-]
 SERVERS = [(8080, "llama.cpp"), (11434, "Ollama"), (1234, "LM Studio"), (8000, "vLLM"), (30000, "SGLang")]
 
 
@@ -328,18 +315,14 @@ def toml_value(v) -> str:
     return json.dumps(str(v), ensure_ascii=False)
 
 
-def model_section(name: str, base_url: str, model: str, context: int, vision: bool, effort_preset: str,
+def model_section(name: str, base_url: str, model: str, context: int, vision: bool,
                   api_key: str = "", api_key_file: str = "") -> str:
-    efforts, default = EFFORT_PRESETS[effort_preset]
     lines = [f"[models.{toml_key(name)}]", f"base_url = {toml_value(base_url)}", f"model = {toml_value(model)}"]
     if api_key_file:
         lines.append(f"api_key_file = {toml_value(api_key_file)}")
     elif api_key:
         lines.append(f"api_key = {toml_value(api_key)}")
     lines += [f"context = {context}", f"vision = {toml_value(vision)}"]
-    if efforts:
-        lines += [f"default_effort = {toml_value(default)}", f"[models.{toml_key(name)}.effort]"]
-        lines += [f"{toml_key(level)} = {toml_value(fields)}" for level, fields in efforts.items()]
     return "\n".join(lines) + "\n"
 
 
@@ -397,8 +380,7 @@ def setup_model(args, home: Path) -> str | None:
     name = args.name or ask("  Short name for Telegram", re.sub(r"[^A-Za-z0-9_-]+", "-", model.split("/")[-1].split(":")[0]).strip("-") or "model")
     context = args.context or int(ask("  Context length in tokens (see the server's settings)", "32768"))
     vision = args.vision if args.vision is not None else yes("  Can it read images?", False)
-    preset = args.effort_preset or EFFORT_CHOICES[choose("  Reasoning effort control", [d for _, d in EFFORT_CHOICES])][0]
-    return model_section(name, base_url, model, context, vision, preset, api_key, key_file)
+    return model_section(name, base_url, model, context, vision, api_key, key_file)
 
 
 def setup_search(args, home: Path) -> str:
@@ -521,13 +503,11 @@ def main(argv: list[str] | None = None) -> int:
         s.add_argument(flag, help=argparse.SUPPRESS)
     s.add_argument("--context", type=int, help=argparse.SUPPRESS)
     s.add_argument("--vision", action=argparse.BooleanOptionalAction, default=None, help=argparse.SUPPRESS)
-    s.add_argument("--effort-preset", choices=list(EFFORT_PRESETS), help=argparse.SUPPRESS)
     s.add_argument("--search", choices=["exa", "none"], help=argparse.SUPPRESS)
     s.add_argument("--yes", action="store_true", help=argparse.SUPPRESS)
     sub.add_parser("doctor", help="check everything and explain how to fix problems")
-    e = sub.add_parser("eval", help="score a model on realistic messages")
+    e = sub.add_parser("eval", help="check that a model works with lobsta")
     e.add_argument("--model", help="model name from config.toml (default: the first)")
-    e.add_argument("--effort", help="effort level (default: the model's default)")
     e.add_argument("--only", help="comma-separated case names")
     c = sub.add_parser("config", help="open config.toml in your editor")
     c.add_argument("--path", action="store_true", help="only print its path")
@@ -535,7 +515,7 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("action", choices=["build", "clean"])
     args = parser.parse_args(argv)
     args.home = args.home.expanduser().resolve()
-    for attr in ("token_file", "base_url", "model", "name", "api_key_file", "context", "vision", "effort_preset",
+    for attr in ("token_file", "base_url", "model", "name", "api_key_file", "context", "vision",
                  "search", "yes"):
         if not hasattr(args, attr):
             setattr(args, attr, None)

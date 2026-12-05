@@ -20,7 +20,7 @@ from lobsta.tools import sandbox
 log = logging.getLogger("lobsta")
 
 COMMANDS = [("new", "New conversation"), ("sessions", "Earlier conversations"), ("model", "Switch model"),
-            ("effort", "Reasoning effort"), ("stop", "Stop the answer"), ("status", "Status"), ("help", "Help")]
+            ("stop", "Stop the answer"), ("status", "Status"), ("help", "Help")]
 
 HELP = """🦞 lobsta {version}
 
@@ -29,7 +29,6 @@ Send text, photos or files.{extra}
 /new – new conversation
 /sessions – continue an earlier one
 /model – switch model
-/effort – how hard the model thinks
 /stop – stop the current answer
 /status – what's going on"""
 
@@ -51,9 +50,6 @@ class Worker(threading.Thread):
 
     def model(self):
         return self.bot.config.models.get(self.chat.state.get("model")) or self.bot.config.default_model
-
-    def effort(self) -> str:
-        return self.model().effort(self.chat.state.get("effort"))
 
     def stop(self) -> bool:
         turn = self.turn
@@ -129,7 +125,7 @@ class Worker(threading.Thread):
             return tg.send(self.chat_id, "I can read text, photos and files.")
         conv = self.chat.conversation()
         conv.append(user)
-        model, effort = self.model(), self.effort()
+        model = self.model()
         status_id, used = None, []
 
         def status(line: str):
@@ -155,8 +151,8 @@ class Worker(threading.Thread):
         begin = time.time()
         outcome = "answered"
         try:
-            answer = agent.run(self.bot.config, model, conv, self.bot.tools, turn, effort, self.request, status)
-            reply = answer or "(empty answer — try again, a lower /effort, or /new)"
+            answer = agent.run(self.bot.config, model, conv, self.bot.tools, turn, self.request, status)
+            reply = answer or "(empty answer — try again, or /new)"
         except llm.Cancelled:
             reply, outcome = "Stopped.", "stopped"
         except llm.Unreachable:
@@ -172,8 +168,7 @@ class Worker(threading.Thread):
             tg.quiet("deleteMessage", chat_id=self.chat_id, message_id=status_id)
         tg.send(self.chat_id, reply)
         tools = " ".join(used) + " · " if used else ""
-        log.info("%s › %s%s in %.0fs (%s%s)", self.name, tools, outcome, time.time() - begin, model.name,
-                 f", {effort}" if effort else "")
+        log.info("%s › %s%s in %.0fs (%s)", self.name, tools, outcome, time.time() - begin, model.name)
 
 
 def summary_title(chat: Chat, conversation_id: str) -> str:
@@ -244,13 +239,6 @@ class Bot:
             names = list(self.config.models)
             rows = [[(f"{'▶ ' if n == current else ''}{n}", f"m:{i}")] for i, n in enumerate(names)]
             return self.buttons(chat_id, f"Model: {current}. Switch to:", rows)
-        if cmd == "/effort":
-            model, current = w.model(), w.effort()
-            if not model.efforts:
-                return self.tg.send(chat_id, f"{model.name} has no effort levels (see effort in config.toml).")
-            row = [(f"{'▶ ' if e == current else ''}{e}", f"e:{e}") for e in model.efforts]
-            return self.buttons(chat_id, f"Reasoning effort for {model.name}: {current}. Higher is smarter but slower.",
-                                [row[i:i + 4] for i in range(0, len(row), 4)])
         if cmd == "/status":
             return self.tg.send(chat_id, self.status(w))
         if cmd == "/pair":
@@ -272,7 +260,7 @@ class Bot:
         title = summary_title(w.chat, conv.id) if conv.messages else "new"
         return "\n".join([
             f"🦞 lobsta {__version__}",
-            f"Model: **{model.name}**{f' · effort **{w.effort()}**' if w.effort() else ''}",
+            f"Model: **{model.name}**",
             f"Server: {server} ({model.base_url})",
             f"Conversation: {title} · {len(conv.messages)} messages · {files} files",
             f"Tools: {', '.join(self.tools)}",
@@ -291,11 +279,7 @@ class Bot:
             if value.isdigit() and int(value) < len(names):
                 w.chat.state["model"] = names[int(value)]
                 w.chat.save()
-                note = f"Model: {names[int(value)]}" + (f" · effort {w.effort()}" if w.effort() else "")
-        elif kind == "e" and value in w.model().efforts:
-            w.chat.state["effort"] = value
-            w.chat.save()
-            note = f"Effort: {value}"
+                note = f"Model: {names[int(value)]}"
         self.tg.quiet("answerCallbackQuery", callback_query_id=cb["id"], **({"text": note} if note else {}))
         if note:   # replace the buttons with the choice
             self.tg.quiet("editMessageText", chat_id=chat_id, message_id=cb["message"]["message_id"], text=f"✓ {note}")

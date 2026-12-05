@@ -9,7 +9,7 @@ model, searches the web, reads pages, and runs Python for exact calculations, fi
 - **Private.** Your model on your machine. Nothing is opened to the internet, and only your
   Telegram account can use the bot.
 - **Simple.** One command runs it; Ctrl+C stops it. Settings and conversations are plain files.
-- **Tested.** `lobsta eval` checks how well your model handles everyday requests.
+- **Checked.** `lobsta eval` shows that your model works with it, in a few minutes.
 
 ## Requirements
 
@@ -45,7 +45,6 @@ cites them.
 | `/new` | Start a new conversation |
 | `/sessions` | Continue an earlier conversation |
 | `/model` | Switch model |
-| `/effort` | How much the model thinks before answering: higher is better but slower |
 | `/stop` | Stop the current answer |
 | `/status` | Model, server and conversation |
 
@@ -54,12 +53,12 @@ cites them.
 | `lobsta` | Run the bot |
 | `lobsta setup` | Add a model, or start over |
 | `lobsta doctor` | Check everything and explain how to fix problems |
-| `lobsta eval` | Test a model on everyday requests |
+| `lobsta eval` | Check that a model works with lobsta |
 | `lobsta config` | Edit the settings |
 
 ## Documentation
 
-- [Models and servers](docs/models.md): adding models, effort levels, testing
+- [Models and servers](docs/models.md): adding models, server settings, checking a model
 - [Configuration](docs/configuration.md): every setting
 - [Windows (WSL2)](docs/windows.md)
 - [Privacy and security](docs/privacy.md)

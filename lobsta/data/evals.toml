@@ -1,5 +1,5 @@
 # lobsta eval cases: realistic messages and what a good assistant does with them.
-# Run: lobsta eval [--model NAME] [--effort LEVEL] [--only NAME,...]
+# Run: lobsta eval [--model NAME] [--only NAME,...]
 #
 #   tools  = []                 the right answer uses no tool at all
 #   tools  = ["a", "b"]         at least one of these must be used (names absent from the tool

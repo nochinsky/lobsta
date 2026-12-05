@@ -37,50 +37,40 @@ answer. When a conversation gets longer, the oldest messages are left out.
 **API keys.** For a server that needs one, add `api_key = "…"`, or keep the key in a file
 (`api_key_file = "path"`) or an environment variable (`api_key_env = "NAME"`).
 
-## Effort
+## Thinking and sampling
 
-Many models can think before they answer. `/effort` in Telegram sets how much: more effort gives
-better answers to hard questions but takes longer; `off` is fastest.
+lobsta sends only the conversation. Whether the model thinks before answering, and sampling
+settings such as temperature, are set on the server, where the model runs. Use the values from
+the model's card:
 
-Servers ask for this in different ways, so each model lists its effort levels and what to send
-for each one. `lobsta setup` fills this in. The usual cases:
+- **llama.cpp:** `llama-server` options, e.g. `--temp 1.0 --top-p 0.95 --top-k 20`. Thinking
+  models think by default.
+- **LM Studio:** the model's settings in the app.
+- **Ollama:** the model's Modelfile, e.g. `PARAMETER temperature 1.0`.
+- **vLLM, SGLang:** the model's `generation_config.json`, or the server's options.
 
-```toml
-# llama.cpp, vLLM, SGLang with Qwen-style models
-default_effort = "on"
-[models.qwen.effort]
-off = { chat_template_kwargs = { enable_thinking = false } }
-on = { chat_template_kwargs = { enable_thinking = true } }
+Thinking makes answers better, especially for calculations and current facts, and costs only a
+few seconds. Keep it on.
 
-# OpenAI, OpenRouter, Ollama, LM Studio
-default_effort = "medium"
-[models.gpt.effort]
-low = { reasoning_effort = "low" }
-medium = { reasoning_effort = "medium" }
-high = { reasoning_effort = "high" }
-```
+For a cloud API, where you can't change the server, send the fields yourself:
+`extra = { reasoning_effort = "high" }`.
 
-If your model's chat template accepts more levels, list them, for example
-`high = { chat_template_kwargs = { reasoning_effort = "high" } }`. Test each level with
-`lobsta eval --effort LEVEL`: a level the server doesn't understand shows up as failures.
+## Check a model
 
-## Test a model
-
-`lobsta eval` sends a set of everyday requests (small talk, translation, calculations, current
-events, research, charts, files) and checks that the model uses the right tool, or none, and gets
-the answer right. It takes a few minutes and doesn't touch your conversations.
+`lobsta eval` checks that a model works with lobsta. It sends 14 everyday requests (small talk,
+translation, calculations, current events, research, charts, files) and checks that the model
+uses the right tool, or none, and gets the answer. It takes a few minutes and doesn't touch your
+conversations. It is a quick check that everything works, not a measure of how smart the model is:
+a single failure can be chance, so run it again before worrying.
 
 ```sh
-lobsta eval                              # default model and effort
-lobsta eval --model qwen --effort off    # a specific model and effort
-lobsta eval --only research,chart        # some cases only
+lobsta eval                         # the default model
+lobsta eval --model qwen            # another model
+lobsta eval --only research,chart   # some cases only
 ```
 
-The cases are in [`lobsta/data/evals.toml`](../lobsta/data/evals.toml); add your own.
-
-For reference, Qwen4-35B-A3B on llama.cpp passes all 14 at effort `high`, in about 11 seconds
-per case. At `off` it is a little faster but sometimes answers calculations or current facts
-from memory, so `high` is the better default.
+The cases are in [`lobsta/data/evals.toml`](../lobsta/data/evals.toml); add your own. For
+reference, Qwen4-35B-A3B on llama.cpp passes all 14, in about 11 seconds per case.
 
 ## Troubleshooting
 
@@ -91,4 +81,5 @@ from memory, so `high` is the better default.
 - **The model never searches or calculates.** The server is not passing tools to it. Check that
   the model supports tool calling and that the server uses its chat template (older llama.cpp
   builds need `--jinja`).
-- **Empty or cut-off answers.** Try a lower `/effort`, or check that `context` matches the server.
+- **Empty or cut-off answers.** Check that `context` matches the server, or start a `/new`
+  conversation.

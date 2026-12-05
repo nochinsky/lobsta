@@ -6,7 +6,8 @@
 token_file = "telegram-token"          # the bot token from @BotFather; keep it private
 
 # ---- Models: one table each. The first is the default; /model switches per chat. ----
-# Any OpenAI-compatible server: llama.cpp, Ollama, LM Studio, vLLM, OpenRouter, OpenAI, ...
+# Any OpenAI-compatible server: llama.cpp, vLLM, SGLang, LM Studio, Ollama, OpenRouter, OpenAI, ...
+# Thinking and sampling (temperature, ...) are set on the server, from the model's card.
 [models.qwen4]
 base_url = "http://127.0.0.1:8080/v1"
 model = "qwen4-35b"                    # the id the server uses (lobsta doctor lists them)
@@ -14,21 +15,13 @@ api_key_file = "/path/to/key.txt"      # or api_key = "..." or api_key_env = "VA
 context = 262144                       # tokens; lobsta keeps the history within ~60% of it
 vision = true                          # the model accepts images
 timeout = 900                          # seconds per request (includes loading a sleeping model)
-# extra = { temperature = 0.7 }        # request fields sent every time (usually set on the server)
 
-# Reasoning effort: /effort shows these levels, in this order. Each level is just the request
-# fields to send; servers differ, so pick the style yours understands.
-default_effort = "high"
-[models.qwen4.effort]
-off = { chat_template_kwargs = { enable_thinking = false } }       # llama.cpp / vLLM, Qwen-style
-low = { chat_template_kwargs = { reasoning_effort = "low" } }      # only if the template supports it
-high = { chat_template_kwargs = { reasoning_effort = "high" } }
-
-# OpenAI, OpenRouter, Ollama, LM Studio: the standard field.
-# [models.gpt.effort]
-# low = { reasoning_effort = "low" }
-# medium = { reasoning_effort = "medium" }
-# high = { reasoning_effort = "high" }
+# A cloud API, where you can't change the server's settings: send request fields yourself.
+# [models.gpt]
+# base_url = "https://api.openai.com/v1"
+# model = "gpt-5.2"
+# api_key_env = "OPENAI_API_KEY"
+# extra = { reasoning_effort = "high" }   # request fields sent every time
 
 # [models.llama]
 # base_url = "http://127.0.0.1:11434/v1"   # Ollama

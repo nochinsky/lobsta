@@ -21,6 +21,12 @@ minor versions may change the config format (old formats keep loading where poss
 - `fetch` reads public web pages only, not services on your computer or local network.
 
 ### Changed
+- **Thinking and sampling are the server's settings.** Removed `/effort`, the effort levels in
+  `config.toml` and the setup question: lobsta sends only the conversation (plus a model's
+  `extra` fields, for cloud APIs). Thinking off was only a few seconds faster and less reliable.
+  Old configs still load: the default effort level's fields are sent every time, as before.
+- `lobsta eval` is described as what it is, a quick check that a model works with lobsta;
+  `--effort` is gone.
 - Documentation rewritten: a short README, and pages for models, configuration, Windows and
   privacy (`docs/wsl.md` is now `docs/windows.md`, `docs/security.md` is `docs/privacy.md`).
 

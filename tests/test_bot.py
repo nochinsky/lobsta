@@ -71,8 +71,7 @@ class BotFlow(unittest.TestCase):
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.tmp = tempfile.TemporaryDirectory()
         home = Path(self.tmp.name)
-        fake = Model(name="fake", base_url=f"http://127.0.0.1:{self.server.server_port}/v1", model="fake-1",
-                     efforts={"off": {}, "low": {}, "high": {}}, default_effort="high")
+        fake = Model(name="fake", base_url=f"http://127.0.0.1:{self.server.server_port}/v1", model="fake-1")
         down = Model(name="down", base_url=f"http://127.0.0.1:{closed_port()}/v1", model="x", timeout=5)
         self.config = Config(home=home, telegram_token="123:secret", models={"fake": fake, "down": down},
                              sandbox=Sandbox(enabled=False), search=Search(provider="none"))
@@ -118,19 +117,14 @@ class BotFlow(unittest.TestCase):
         conv = self.bot.workers[USER].chat.conversation()
         self.assertEqual([m["role"] for m in conv.messages], ["user", "assistant", "tool", "assistant"])
 
-    def test_model_and_effort_buttons(self):
+    def test_model_buttons(self):
         self.pair()
         self.deliver(message(USER, "/model"))
-        self.deliver(message(USER, "/effort"))
-        self.assertEqual(self.tg.keyboards(), [["m:0", "m:1"], ["e:off", "e:low", "e:high"]])
-        self.deliver(tap(USER, "e:low"))
-        self.assertEqual(self.bot.workers[USER].effort(), "low")
-        self.deliver(tap(USER, "e:bogus"))
-        self.assertEqual(self.bot.workers[USER].effort(), "low")
+        self.assertEqual(self.tg.keyboards(), [["m:0", "m:1"]])
+        self.deliver(tap(USER, "m:9"))
+        self.assertEqual(self.bot.workers[USER].model().name, "fake")
         self.deliver(tap(USER, "m:1"))
         self.assertEqual(self.bot.workers[USER].model().name, "down")
-        self.deliver(message(USER, "/effort"))
-        self.assertTrue(self.tg.sent[-1][1].startswith("down has no effort levels"))
 
     def test_unreachable_model_is_explained(self):
         self.pair()
@@ -159,10 +153,10 @@ class BotFlow(unittest.TestCase):
         self.pair()
         self.deliver(message(USER, "/status"))
         status = self.tg.sent[-1][1]
-        self.assertIn("Model: **fake** · effort **high**", status)
+        self.assertIn("Model: **fake**", status)
         self.assertIn("Server: ✓ reachable", status)
         self.deliver(message(USER, "/help"))
-        for cmd in ("/new", "/sessions", "/model", "/effort", "/stop", "/status"):
+        for cmd in ("/new", "/sessions", "/model", "/stop", "/status"):
             self.assertIn(cmd, self.tg.sent[-1][1])
 
     def test_photo_is_saved_and_passed_on(self):

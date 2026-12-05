@@ -1,6 +1,6 @@
 """Conversations on disk. Plain files, one folder per conversation:
 
-    chats/<chat>/state.json                       current conversation, model, effort
+    chats/<chat>/state.json                       current conversation and model
     chats/<chat>/<YYYYmmdd-HHMMSS>/history.jsonl  one message per line (OpenAI format)
     chats/<chat>/<YYYYmmdd-HHMMSS>/workspace/     the sandbox's /workspace
 """

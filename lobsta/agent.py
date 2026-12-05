@@ -124,11 +124,10 @@ def window(conv: Conversation, model: Model) -> list[dict]:
     return out
 
 
-def run(config: Config, model: Model, conv: Conversation, tools: dict, turn: toolbox.Turn, effort: str,
+def run(config: Config, model: Model, conv: Conversation, tools: dict, turn: toolbox.Turn,
         request_box: list, status: Callable[[str], None]) -> str:
     """Process the conversation's latest user message; returns the final answer text."""
     schemas = [t.schema() for t in tools.values()]
-    fields = model.efforts.get(effort, {})
     seen: dict[str, int] = {}   # identical calls in this turn: small models can loop on them
     for step in range(config.max_steps):
         if turn.cancelled.is_set():
@@ -136,7 +135,7 @@ def run(config: Config, model: Model, conv: Conversation, tools: dict, turn: too
         request = llm.Request()
         request_box[:] = [request]
         messages = [{"role": "system", "content": system_prompt(config, model, tools)}, *window(conv, model)]
-        reply = llm.chat(model, messages, schemas, fields, request)
+        reply = llm.chat(model, messages, schemas, request)
         calls = reply.get("tool_calls") or []
         message = {"role": "assistant", "content": reply.get("content") or ""}
         if reply.get("reasoning_content"):
@@ -169,7 +168,7 @@ def run(config: Config, model: Model, conv: Conversation, tools: dict, turn: too
     request = llm.Request()
     request_box[:] = [request]
     reply = llm.chat(model, [{"role": "system", "content": system_prompt(config, model, tools)}, *window(conv, model)],
-                     [], fields, request)
+                     [], request)
     conv.append({"role": "assistant", "content": reply.get("content") or ""})
     return (reply.get("content") or "").strip()
 

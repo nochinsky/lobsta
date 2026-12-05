@@ -25,10 +25,8 @@ One `[models.NAME]` section per model; see [Models and servers](models.md).
 | `context` | `32768` | Context length in tokens |
 | `vision` | `false` | The model can read images |
 | `api_key`, `api_key_file`, `api_key_env` | | API key, if the server needs one |
-| `default_effort` | first level | Effort level for new chats |
-| `[models.NAME.effort]` | | Effort levels and what to send for each |
 | `timeout` | `900` | Seconds to wait for an answer (includes loading the model) |
-| `extra` | | Request fields sent every time, e.g. `{ temperature = 0.7 }` |
+| `extra` | | Request fields sent every time, e.g. `{ reasoning_effort = "high" }` for a cloud API. Thinking and sampling are best set on the server |
 
 ## Search
 

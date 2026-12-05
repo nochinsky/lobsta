@@ -70,10 +70,10 @@ class Request:
             raise LLMError(f"invalid JSON from {u.netloc}: {data[:200]!r}") from None
 
 
-def chat(model: Model, messages: list[dict], tools: list[dict], fields: dict, request: Request) -> dict:
-    """Returns the assistant message: {content, tool_calls?, reasoning_content?}.
-    fields: extra request fields, e.g. the chosen effort level's."""
-    body = {"model": model.model, "messages": messages, **model.extra, **fields}
+def chat(model: Model, messages: list[dict], tools: list[dict], request: Request) -> dict:
+    """Returns the assistant message: {content, tool_calls?, reasoning_content?}. Thinking and
+    sampling are left to the server; model.extra adds request fields where that's not possible."""
+    body = {"model": model.model, "messages": messages, **model.extra}
     if tools:
         body["tools"] = tools
     headers = {"Authorization": f"Bearer {model.api_key}"} if model.api_key else {}

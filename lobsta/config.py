@@ -31,18 +31,8 @@ class Model:
     api_key: str = ""
     context: int = 32768
     vision: bool = False
-    efforts: dict[str, dict] = field(default_factory=dict)   # level name -> request fields, in order
-    default_effort: str = ""
-    extra: dict = field(default_factory=dict)                # sent with every request
+    extra: dict = field(default_factory=dict)                # request fields sent every time
     timeout: int = 900                                       # seconds per request (includes loading)
-
-    def effort(self, wanted: str | None) -> str:
-        """A valid effort level for this model ('' if it has none)."""
-        if wanted in self.efforts:
-            return wanted
-        if self.default_effort in self.efforts:
-            return self.default_effort
-        return next(iter(self.efforts), "")
 
 
 @dataclass
@@ -113,18 +103,17 @@ def _model(name: str, t: dict, home: Path) -> Model:
     for required in ("base_url", "model"):
         if required not in t:
             raise ConfigError(f"[models.{name}] needs {required}")
-    efforts = dict(t.get("effort", {}))
-    default = str(t.get("default_effort", ""))
-    if not efforts and "thinking" in t:   # 0.1 format: [models.x.thinking] on/off
-        efforts = {"off": t["thinking"].get("off", {}), "on": t["thinking"].get("on", {})}
-        default = default or "on"
-    if default and default not in efforts:
-        raise ConfigError(f"[models.{name}] default_effort {default!r} is not one of: {', '.join(efforts)}")
+    # Thinking and sampling are the server's settings. Older configs listed effort levels
+    # (0.2: [models.x.effort] + default_effort; 0.1: [models.x.thinking] on/off): the default
+    # level's fields keep being sent, so they behave as before.
+    levels = dict(t.get("effort") or {}) or {k: v for k, v in (t.get("thinking") or {}).items() if k in ("on", "off")}
+    default = str(t.get("default_effort") or ("on" if "thinking" in t and "effort" not in t else ""))
+    level = levels[default] if default in levels else next(iter(levels.values()), {})
     return Model(
         name=name, base_url=t["base_url"].rstrip("/"), model=t["model"],
         api_key=_secret(t, "api_key", home, f"[models.{name}]"),
         context=int(t.get("context", 32768)), vision=bool(t.get("vision", False)),
-        efforts=efforts, default_effort=default, extra=t.get("extra", {}), timeout=int(t.get("timeout", 900)),
+        extra={**level, **t.get("extra", {})}, timeout=int(t.get("timeout", 900)),
     )
 
 

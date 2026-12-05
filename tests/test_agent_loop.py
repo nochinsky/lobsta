@@ -76,7 +76,7 @@ class AgentLoop(unittest.TestCase):
                 conv.append({"role": "user", "content": "loop"})
                 turn = toolbox.Turn(chat_id=1, workspace=conv.workspace, sandbox_key="1")
                 statuses = []
-                answer = agent.run(config, model, conv, toolbox.build(config), turn, "", [], statuses.append)
+                answer = agent.run(config, model, conv, toolbox.build(config), turn, [], statuses.append)
                 self.assertEqual(answer, "done")
                 self.assertEqual(len(statuses), 1, "the duplicate call must not run the tool again")
         finally:
@@ -89,7 +89,7 @@ class AgentLoop(unittest.TestCase):
         try:
             with tempfile.TemporaryDirectory() as d:
                 model = Model(name="fake", base_url=f"http://127.0.0.1:{server.server_port}/v1", model="fake-1",
-                              api_key="k", efforts={"high": {"chat_template_kwargs": {"enable_thinking": True}}})
+                              api_key="k", extra={"chat_template_kwargs": {"enable_thinking": True}})
                 config = Config(home=Path(d), telegram_token="t", models={"fake": model},
                                 sandbox=Sandbox(enabled=False), search=Search(provider="none"))
                 tools = toolbox.build(config)
@@ -98,7 +98,7 @@ class AgentLoop(unittest.TestCase):
                 conv.append({"role": "user", "content": "what is 6*7?"})
                 turn = toolbox.Turn(chat_id=1, workspace=conv.workspace, sandbox_key="1")
                 statuses = []
-                answer = agent.run(config, model, conv, tools, turn, "high", [], statuses.append)
+                answer = agent.run(config, model, conv, tools, turn, [], statuses.append)
                 self.assertEqual(answer, "The answer is 42.")
                 self.assertEqual(statuses, ["🧮 6*7"])
                 first = FakeModel.requests[0]
@@ -119,7 +119,7 @@ class AgentLoop(unittest.TestCase):
             model = Model(name="x", base_url="http://127.0.0.1:9", model="x")
             config = Config(home=Path(d), telegram_token="t", models={"x": model}, sandbox=Sandbox(enabled=False))
             with self.assertRaises(llm.Cancelled):
-                agent.run(config, model, conv, {}, turn, "", [], lambda s: None)
+                agent.run(config, model, conv, {}, turn, [], lambda s: None)
 
 
 if __name__ == "__main__":
