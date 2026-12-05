@@ -32,6 +32,7 @@ TOOL_NOTES = {
 }
 
 OLD_TOOL_RESULT = 2000   # characters kept from tool results of earlier turns
+IMAGE_SIZE = 3000        # an image costs the model ~1,000 tokens, whatever its file size
 
 
 def system_prompt(config: Config, model: Model, tools: dict) -> str:
@@ -69,6 +70,22 @@ def _close_interrupted(msgs: list[dict]) -> list[dict]:
     return out
 
 
+def _size(m: dict) -> int:
+    """Roughly how much of the context a message takes, in characters (~3 per token). Text is
+    counted as written (not JSON-escaped, which inflates non-Latin scripts) and an image at a
+    fixed cost (its base64 data says nothing about its token count)."""
+    content = m.get("content") or ""
+    if isinstance(content, list):
+        n = sum(len(p.get("text", "")) if p.get("type") == "text" else IMAGE_SIZE for p in content)
+    else:
+        n = len(str(content))
+    n += len(m.get("reasoning_content") or "")
+    for call in m.get("tool_calls") or []:
+        fn = call.get("function") or {}
+        n += len(fn.get("name") or "") + len(fn.get("arguments") or "")
+    return n + 20
+
+
 def window(conv: Conversation, model: Model) -> list[dict]:
     """The conversation as sent to the model: images resolved, old tool output shortened, and
     trimmed from the start (at user-message boundaries) to fit ~60% of the context."""
@@ -87,7 +104,7 @@ def window(conv: Conversation, model: Model) -> list[dict]:
         out.append(m)
     out = _close_interrupted(out)
     budget = int(model.context * 0.6 * 3)   # ~3 characters per token
-    sizes = [len(json.dumps(m)) for m in out]
+    sizes = [_size(m) for m in out]
     total, start = sum(sizes), 0
     while total > budget:
         nxt = next((j for j in range(start + 1, len(out)) if out[j]["role"] == "user"), None)

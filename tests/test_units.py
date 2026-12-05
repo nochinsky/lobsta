@@ -228,6 +228,29 @@ class Conversations(unittest.TestCase):
             self.assertTrue(all("reasoning_content" not in m for m in w[:-4]))
             self.assertIn("reasoning_content", w[-3])
 
+    def test_window_keeps_history_when_a_photo_is_sent(self):
+        with tempfile.TemporaryDirectory() as d:
+            conv = Chat(Path(d), 1).conversation()
+            for i in range(10):
+                conv.append({"role": "user", "content": f"q{i}"})
+                conv.append({"role": "assistant", "content": f"a{i}"})
+            (conv.workspace / "photo.jpg").write_bytes(b"\xff" * 400_000)   # base64: ~530,000 characters
+            conv.append({"role": "user", "content": [{"type": "text", "text": "what is this?"},
+                                                     {"type": "image_file", "path": "workspace/photo.jpg"}]})
+            model = Model(name="m", base_url="", model="m", context=32768, vision=True)
+            w = agent.window(conv, model)
+            self.assertEqual(len(w), 21, "earlier turns must survive")
+            self.assertTrue(w[-1]["content"][1]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
+
+    def test_window_counts_non_latin_text_as_written(self):
+        with tempfile.TemporaryDirectory() as d:
+            conv = Chat(Path(d), 1).conversation()
+            for i in range(20):   # ~50,000 characters: fits 60% of 32k tokens, but not when JSON-escaped
+                conv.append({"role": "user", "content": "καλημέρα " * 220})
+                conv.append({"role": "assistant", "content": "γεια σου " * 55})
+            w = agent.window(conv, Model(name="m", base_url="", model="m", context=32768))
+            self.assertEqual(len(w), 40)
+
     def test_interrupted_tool_calls_are_closed(self):
         msgs = [{"role": "user", "content": "a"},
                 {"role": "assistant", "content": "", "tool_calls": [{"id": "x", "function": {"name": "calc"}}]},
