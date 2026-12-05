@@ -38,16 +38,15 @@ endings are fine. Keep `~/.lobsta` on the Linux side (fast, proper permissions).
 
 ## 4. Keep WSL running
 
-WSL starts only when something uses it, and may stop when no Windows program is attached. To
-have lobsta available whenever you are logged in to Windows, register a logon task that keeps a
-hidden WSL process alive (PowerShell, no admin needed):
+WSL starts only when something uses it, and stops a distro about 20 seconds after the last
+Windows program detaches — **even with systemd services running** (measured). So lobsta needs
+something on the Windows side that keeps WSL attached. From the repository, in PowerShell (no
+admin):
 
 ```powershell
-$a = New-ScheduledTaskAction -Execute 'wsl.exe' -Argument '-d Ubuntu --exec sleep infinity'
-$t = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
-$s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -Hidden
-Register-ScheduledTask -TaskName 'lobsta-wsl' -Action $a -Trigger $t -Settings $s -Force
+powershell -ExecutionPolicy Bypass -File contrib\windows\Install-WslKeepAlive.ps1
 ```
 
-systemd then starts the lobsta service. Remove with
-`Unregister-ScheduledTask lobsta-wsl -Confirm:$false`.
+It registers a logon task, `lobsta-wsl`, that runs a hidden `wsl.exe -d Ubuntu --exec sleep
+infinity` (through `conhost --headless`, so no window), and starts it now. systemd then starts
+the lobsta service whenever WSL boots. Remove it with `-Remove`.
