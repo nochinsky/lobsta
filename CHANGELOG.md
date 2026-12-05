@@ -3,6 +3,14 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); before 1.0,
 minor versions may change the config format (old formats keep loading where possible).
 
+## 0.3.1 — 2026-12-05
+
+### Fixed
+- `lobsta setup`: pasting the Telegram token (or an API key) looked like it did nothing,
+  because the prompt showed no characters at all. Secret prompts now show a `•` per character.
+  A token that doesn't look like one, or that Telegram rejects, is asked for again instead of
+  ending setup (text with spaces no longer crashes it).
+
 ## 0.3.0 — 2026-12-05
 
 ### Added
