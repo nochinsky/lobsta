@@ -191,6 +191,39 @@ class SearchProviders(unittest.TestCase):
             redirect.redirect_request(None, None, 302, "Found", {}, "http://127.0.0.1:8080/")
 
 
+FAKE_DOCKER = """import json, sys
+args = sys.argv[1:]
+with open(sys.argv[0] + ".log", "a") as f:
+    f.write(json.dumps(args) + "\\n")
+if args[0] == "info":
+    print(open(sys.argv[0] + ".info").read())
+sys.exit(1 if args[0] == "inspect" else 0)
+"""
+
+
+class SandboxContainer(unittest.TestCase):
+    def started_with(self, d: Path, name: str, info: str = "[]") -> list[str]:
+        import sys
+        from lobsta.tools.sandbox import Sandbox as Box
+        fake = d / name
+        fake.write_text(FAKE_DOCKER)
+        (d / f"{name}.info").write_text(info)
+        Box(Sandbox(docker=f"{sys.executable} {fake}")).ensure("1-x", d / "ws")
+        calls = [json.loads(line) for line in (d / f"{name}.log").read_text().splitlines()]
+        run = next(c for c in calls if c[0] == "run")
+        self.assertIn("--cap-drop", run)
+        self.assertIn("HOME=/tmp", run)
+        return run
+
+    def test_code_runs_as_the_user_not_root(self):
+        import os
+        with tempfile.TemporaryDirectory() as d:
+            run = self.started_with(Path(d), "docker")
+            self.assertEqual(run[run.index("--user") + 1], f"{os.getuid()}:{os.getgid()}")
+            self.assertNotIn("--user", self.started_with(Path(d), "rootless-docker", '["name=rootless"]'))
+            self.assertIn("--userns=keep-id", self.started_with(Path(d), "podman"))
+
+
 class Conversations(unittest.TestCase):
     def test_persist_and_new(self):
         with tempfile.TemporaryDirectory() as d:

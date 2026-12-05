@@ -7,6 +7,7 @@ Shell commands, when really needed, run from Python via subprocess.
 """
 from __future__ import annotations
 
+import os
 import re
 import shlex
 import subprocess
@@ -33,6 +34,7 @@ class Sandbox:
         self.prefix = shlex.split(cfg.docker)
         self.last_used: dict[str, float] = {}
         self.lock = threading.Lock()
+        self._user: list[str] | None = None
 
     def docker(self, *args: str, timeout: float | None = 60) -> subprocess.CompletedProcess:
         try:
@@ -69,6 +71,18 @@ class Sandbox:
                 return self.docker("tag", PUBLISHED_IMAGE, self.cfg.image).returncode
         return subprocess.call([*self.prefix, "build", "-t", self.cfg.image, str(DATA)])
 
+    def user_args(self) -> list[str]:
+        """Run code as you, not root, so files it writes in the workspace stay yours. Rootless
+        Docker already maps the container's root to you; Podman needs keep-id for the same."""
+        if self._user is None:
+            if "podman" in self.cfg.docker:
+                self._user = ["--userns=keep-id"]
+            elif "rootless" in self.docker("info", "--format", "{{json .SecurityOptions}}").stdout.decode():
+                self._user = []
+            else:
+                self._user = ["--user", f"{os.getuid()}:{os.getgid()}"]
+        return self._user
+
     @staticmethod
     def name(key: str) -> str:
         return "lobsta-" + re.sub(r"[^a-zA-Z0-9_.-]", "-", key)
@@ -83,9 +97,10 @@ class Sandbox:
             self.docker("rm", "-f", name)
             c = self.cfg
             r = self.docker(
-                "run", "-d", "--name", name, "--label", f"{LABEL}=1", "--init",
+                "run", "-d", "--name", name, "--label", f"{LABEL}=1", "--init", *self.user_args(),
+                "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "-e", "HOME=/tmp",
                 "--memory", c.memory, "--cpus", str(c.cpus), "--pids-limit", "512",
-                "--security-opt", "no-new-privileges", "-v", f"{workspace.resolve()}:/workspace", "-w", "/workspace",
+                "-v", f"{workspace.resolve()}:/workspace", "-w", "/workspace",
                 c.image, "sleep", "infinity", timeout=120)
             if r.returncode:
                 raise SandboxError(f"cannot start sandbox: {r.stderr.decode(errors='replace').strip()[:300]}")
