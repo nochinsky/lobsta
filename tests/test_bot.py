@@ -23,10 +23,15 @@ def closed_port() -> int:
 class FakeTelegram:
     def __init__(self):
         self.sent: list[tuple[int, str]] = []
+        self.rich: list[str] = []
         self.calls: list[tuple[str, dict]] = []
 
     def send(self, chat_id, text):
         self.sent.append((chat_id, text))
+
+    def send_rich(self, chat_id, markdown):
+        self.rich.append(markdown)
+        self.sent.append((chat_id, markdown))
 
     def call(self, method, _timeout=30, **params):
         self.calls.append((method, params))
@@ -116,6 +121,46 @@ class BotFlow(unittest.TestCase):
         self.ask()
         conv = self.bot.workers[USER].chat.conversation()
         self.assertEqual([m["role"] for m in conv.messages], ["user", "assistant", "tool", "assistant"])
+        self.assertEqual(self.tg.rich, ["The answer is 42."])   # a rich message: Telegram renders its Markdown
+        drafts = [p for m, p in self.tg.calls if m == "sendRichMessageDraft"]
+        self.assertTrue(drafts and all(p["can_stop"] for p in drafts))
+        self.assertIn("Thinking", drafts[0]["rich_message"]["markdown"])
+
+    def test_stop_button_on_the_draft(self):
+        from lobsta import tools as toolbox
+        self.pair()
+        w = self.bot.worker(USER)
+        w.turn = toolbox.Turn(chat_id=USER, workspace=Path(self.tmp.name), sandbox_key="k", send_file=None)
+        self.deliver({"update_id": 3, "stopped_message_generation": {"chat": {"id": STRANGER}, "draft_id": 1}})
+        self.assertFalse(w.turn.cancelled.is_set())
+        self.deliver({"update_id": 4, "stopped_message_generation": {"chat": {"id": USER}, "draft_id": 1}})
+        self.assertTrue(w.turn.cancelled.is_set())
+        w.turn = None
+
+    def test_draft_falls_back_to_a_status_message(self):
+        from lobsta.bot import Draft
+        from lobsta.telegram import TelegramError
+
+        class NoDrafts(FakeTelegram):
+            def call(self, method, _timeout=30, **params):
+                if method == "sendRichMessageDraft":
+                    raise TelegramError("Not Found: method not found")
+                return super().call(method, **params)
+            quiet = call
+
+        tg = NoDrafts()
+        draft = Draft(tg, USER)
+        draft.start()
+        end = time.time() + 5
+        while draft.works and time.time() < end:
+            time.sleep(0.05)
+        self.assertFalse(draft.works)
+        draft.set_status("🔎 searching")
+        draft.finish()
+        methods = [m for m, _ in tg.calls]
+        self.assertIn("sendChatAction", methods)
+        self.assertEqual([p["text"] for m, p in tg.calls if m == "sendMessage"], ["🔎 searching"])
+        self.assertEqual(methods[-1], "deleteMessage")
 
     def test_model_buttons(self):
         self.pair()

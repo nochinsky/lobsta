@@ -11,7 +11,7 @@
 | `lobsta/config.py` | `~/.lobsta/config.toml` → dataclasses: models, search, sandbox |
 | `lobsta/store.py` | Conversations as folders (`history.jsonl` + `workspace/`); listing and switching |
 | `lobsta/access.py` | `allowed-users` file and one-time pairing codes |
-| `lobsta/telegram.py` | Bot API client (JSON + multipart uploads), Markdown → Telegram HTML |
+| `lobsta/telegram.py` | Bot API client (JSON + multipart uploads), rich messages, Markdown → Telegram HTML (fallback) |
 | `lobsta/evals.py` | `lobsta eval`: smoke test on realistic cases (`data/evals.toml`): tool choice and answers |
 | `lobsta/tools/` | `web` (web_search, fetch: Exa, Brave, SearXNG), `sandbox` (python, send_file), `calc` |
 | `lobsta/data/` | Sandbox `Dockerfile`, `config.example.toml`, `evals.toml` |
@@ -46,7 +46,13 @@ sent to it, with a clear reply, until it is up. Keep it running with `tmux`/`scr
    message, and the model is called again — until it answers in plain text or `max_steps` (20)
    is reached, when it is asked to summarize. An identical call repeated in the same turn is
    not re-run; the model is told to use the earlier result.
-6. A status line ("🔎 …", "🐍 …") is edited as tools run and deleted before the answer.
+6. Model replies are streamed (`stream: true`; `llm.Stream` rebuilds text, reasoning and tool
+   calls from the chunks). A `Draft` shows them with `sendRichMessageDraft`, Telegram's
+   streaming preview, about once a second: "Thinking…" until text arrives, the tool's line
+   ("🔎 …", "🐍 …") while one runs. Its Stop button sends `stopped_message_generation`, handled
+   like `/stop`. The answer is then sent with `sendRichMessage` (Markdown with headings, tables
+   and math, up to 32,768 characters), falling back to HTML if Telegram refuses it. Where drafts
+   are refused, "typing…" and an edited status message stand in.
 
 ## Harness design (conversation first)
 
@@ -55,8 +61,8 @@ tuned so small local models work:
 
 - **Few, non-overlapping tools.** Tool-calling accuracy drops as tools are added, most for small
   models. Four tools; one way to run code (Python; no shell tool); `calc` only without a sandbox.
-- **A short system prompt** (~130 words): who it is and the date, then one line per enabled tool
-  (front-loaded — small models follow the first rules best), then honesty, tone and Telegram
+- **A short system prompt** (~150 words): who it is and the date, then one line per enabled tool
+  (front-loaded — small models follow the first rules best), then honesty, length and Telegram
   formatting. No edge-case lists. Measured with reasoning off (5 cases: small talk and
   arithmetic, two runs each): tool rules first passed 9/10, tool rules last 7/10.
   `~/.lobsta/system.md` replaces it for people who want their own.
@@ -133,7 +139,7 @@ model read must not steer it to services on this machine or the local network.
 | `/sessions` buttons | Works in every Telegram app. | Telegram topics in bot chats (Bot API 9.3+): nicer, but needs per-user BotFather setup and had regressions in 2026. |
 | Docker sandbox per conversation, internet on | Real Linux, real isolation, files on the host; pip and downloads work. | Code on the host; network-less sandboxes (break pip, confuse models). |
 | Python only, no bash tool | One code tool; overlapping tools hurt small models. | Separate python and bash tools. |
-| Non-streaming replies | Telegram shows whole messages; a status line covers progress. | Streaming via message edits (rate limits, flicker). |
+| Streamed answers, rich messages | Telegram's drafts (Bot API 9.3+) and rich messages (10.x) are made for AI bots: a preview that animates, Markdown with tables and math. | Streaming via message edits (rate limits, flicker); Telegram HTML only (no tables); a web UI (a port to open, much more code). |
 | Plain files for state | Inspectable with `cat`; trivial backup; no migrations. | SQLite. |
 | Linux only (Windows via WSL2) | One code path; native Docker. | Native Windows. |
 | Own small project, not a Hermes fork | Hermes is ~1.2M lines with everything intertwined. | Forking Hermes Agent / OpenClaw. |

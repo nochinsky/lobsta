@@ -36,6 +36,12 @@ name = "advice"
 prompt = "What are three good habits for sleeping better?"
 tools = []
 
+[[case]]
+name = "table"
+prompt = "Compare tea, coffee and mate on caffeine, taste and price in a table."
+tools = []
+answer = "\\|[ :]*-{3,}[ :]*\\|"
+
 # --- arithmetic ---
 [[case]]
 name = "arithmetic"

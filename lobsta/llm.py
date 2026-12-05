@@ -1,11 +1,13 @@
 """Minimal client for OpenAI-compatible /chat/completions (llama.cpp, Ollama, LM Studio, vLLM,
-OpenRouter, OpenAI, ...). Non-streaming; a request can be cancelled from another thread."""
+OpenRouter, OpenAI, ...). Streams when asked to (the answer shows as it's written); a request
+can be cancelled from another thread."""
 from __future__ import annotations
 
 import http.client
 import json
 import threading
 import urllib.parse
+from typing import Callable
 
 from lobsta import __version__
 from lobsta.config import Model
@@ -40,7 +42,10 @@ class Request:
                 except OSError:
                     pass
 
-    def post_json(self, url: str, body: dict, headers: dict, timeout: float) -> dict:
+    def post_json(self, url: str, body: dict, headers: dict, timeout: float,
+                  on_line: Callable[[bytes], None] | None = None) -> dict | None:
+        """The JSON reply; or, for a server-sent event stream when on_line is given, each line
+        passed to on_line and None returned."""
         u = urllib.parse.urlsplit(url)
         cls = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
         conn = cls(u.hostname, u.port, timeout=timeout)
@@ -48,12 +53,17 @@ class Request:
             if self.cancelled:
                 raise Cancelled()
             self._conn = conn
+        data = None
         try:
             path = u.path + (f"?{u.query}" if u.query else "")
             conn.request("POST", path, json.dumps(body).encode(), {
                 "Content-Type": "application/json", "User-Agent": f"lobsta/{__version__}", **headers})
             resp = conn.getresponse()
-            data = resp.read()
+            if on_line and resp.status < 400 and "event-stream" in (resp.getheader("Content-Type") or ""):
+                for line in resp:
+                    on_line(line)
+            else:
+                data = resp.read()
         except (OSError, http.client.HTTPException) as e:
             if self.cancelled:
                 raise Cancelled() from None
@@ -62,6 +72,8 @@ class Request:
             with self._lock:
                 self._conn = None
             conn.close()
+        if data is None:
+            return None
         if resp.status >= 400:
             raise LLMError(f"HTTP {resp.status} from {u.netloc}: {data[:400].decode(errors='replace')}")
         try:
@@ -70,14 +82,66 @@ class Request:
             raise LLMError(f"invalid JSON from {u.netloc}: {data[:200]!r}") from None
 
 
-def chat(model: Model, messages: list[dict], tools: list[dict], request: Request) -> dict:
-    """Returns the assistant message: {content, tool_calls?, reasoning_content?}. Thinking and
-    sampling are left to the server; model.extra adds request fields where that's not possible."""
+class Stream:
+    """Builds the assistant message from streamed chunks; tells on_delta("text", answer so far)
+    and on_delta("thinking", "") as they arrive."""
+
+    def __init__(self, on_delta: Callable[[str, str], None]):
+        self.on_delta = on_delta
+        self.content, self.reasoning = "", ""
+        self.calls: dict[int, dict] = {}
+
+    def line(self, raw: bytes):
+        text = raw.decode("utf-8", errors="replace").strip()
+        if not text.startswith("data:") or text[5:].strip() == "[DONE]":
+            return
+        try:
+            chunk = json.loads(text[5:])
+        except json.JSONDecodeError:
+            return
+        if chunk.get("error"):
+            raise LLMError(f"server error: {json.dumps(chunk['error'])[:400]}")
+        delta = ((chunk.get("choices") or [{}])[0] or {}).get("delta") or {}
+        if reasoning := delta.get("reasoning_content") or delta.get("reasoning"):
+            self.reasoning += reasoning
+            self.on_delta("thinking", "")
+        if delta.get("content"):
+            self.content += delta["content"]
+            self.on_delta("text", self.content)
+        for call in delta.get("tool_calls") or []:
+            slot = self.calls.setdefault(call.get("index", len(self.calls)),
+                                         {"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
+            fn = call.get("function") or {}
+            slot["id"] = slot["id"] or call.get("id") or ""
+            slot["function"]["name"] = slot["function"]["name"] or fn.get("name") or ""
+            args = fn.get("arguments")
+            slot["function"]["arguments"] += json.dumps(args) if isinstance(args, dict) else (args or "")
+
+    def message(self) -> dict:
+        message = {"role": "assistant", "content": self.content or None}
+        if self.calls:
+            message["tool_calls"] = [self.calls[i] for i in sorted(self.calls)]
+        if self.reasoning:
+            message["reasoning_content"] = self.reasoning
+        return message
+
+
+def chat(model: Model, messages: list[dict], tools: list[dict], request: Request,
+         on_delta: Callable[[str, str], None] | None = None) -> dict:
+    """Returns the assistant message: {content, tool_calls?, reasoning_content?}. With on_delta,
+    the reply is streamed (see Stream). Thinking and sampling are left to the server;
+    model.extra adds request fields where that's not possible."""
     body = {"model": model.model, "messages": messages, **model.extra}
     if tools:
         body["tools"] = tools
+    stream = Stream(on_delta) if on_delta else None
+    if stream:
+        body["stream"] = True
     headers = {"Authorization": f"Bearer {model.api_key}"} if model.api_key else {}
-    data = request.post_json(f"{model.base_url}/chat/completions", body, headers, model.timeout)
+    data = request.post_json(f"{model.base_url}/chat/completions", body, headers, model.timeout,
+                             stream.line if stream else None)
+    if data is None:
+        return stream.message()
     try:
         message = data["choices"][0]["message"]
     except (KeyError, IndexError, TypeError):

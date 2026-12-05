@@ -24,12 +24,32 @@ class FakeModel(BaseHTTPRequestHandler):
                 {"id": "c1", "type": "function", "function": {"name": "calc", "arguments": {"expression": "6*7"}}}]}
         else:
             msg = {"role": "assistant", "content": f"The answer is {tool_results[-1]['content']}."}
+        if body.get("stream"):
+            return self.stream(msg)
         data = json.dumps({"choices": [{"message": msg}]}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    def stream(self, msg: dict):
+        """The same reply as server-sent events, in pieces, as servers stream it."""
+        deltas = [{"reasoning_content": "Let me think."}]
+        if msg.get("content"):
+            half = len(msg["content"]) // 2
+            deltas += [{"content": msg["content"][:half]}, {"content": msg["content"][half:]}]
+        for call in msg.get("tool_calls") or []:
+            args = json.dumps(call["function"]["arguments"])
+            deltas += [{"tool_calls": [{"index": 0, "id": call["id"], "type": "function",
+                                        "function": {"name": call["function"]["name"], "arguments": args[:5]}}]},
+                       {"tool_calls": [{"index": 0, "function": {"arguments": args[5:]}}]}]
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        for delta in deltas:
+            self.wfile.write(f"data: {json.dumps({'choices': [{'delta': delta}]})}\n\n".encode())
+        self.wfile.write(b'data: {"choices": [], "usage": {"total_tokens": 9}}\n\ndata: [DONE]\n\n')
 
     def do_GET(self):   # GET /v1/models
         data = json.dumps({"data": [{"id": "fake-1"}]}).encode()
@@ -216,6 +236,46 @@ class AgentLoop(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+    def test_streamed_round_trip(self):
+        FakeModel.requests = []
+        self.addCleanup(setattr, FakeModel, "requests", [])
+        server = ThreadingHTTPServer(("127.0.0.1", 0), FakeModel)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                conv = Chat(Path(d), 1).conversation()
+                conv.append({"role": "user", "content": "what is 6*7?"})
+                model = Model(name="x", base_url=f"http://127.0.0.1:{server.server_port}/v1", model="x")
+                config = Config(home=Path(d), telegram_token="t", models={"x": model}, sandbox=Sandbox(enabled=False))
+                tools = toolbox.build(config)
+                turn = toolbox.Turn(chat_id=1, workspace=conv.workspace, sandbox_key="k", send_file=lambda p, c: None)
+                seen = []
+                answer = agent.run(config, model, conv, tools, turn, [], lambda s: None, lambda k, t: seen.append((k, t)))
+                self.assertEqual(answer, "The answer is 42.")
+                self.assertEqual(json.loads(conv.messages[1]["tool_calls"][0]["function"]["arguments"]), {"expression": "6*7"})
+                self.assertEqual(conv.messages[1]["reasoning_content"], "Let me think.")
+                self.assertIn(("text", "The answer is 42."), seen)
+                self.assertIn(("thinking", ""), seen)
+                self.assertTrue(FakeModel.requests[-1]["body"]["stream"])
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_stream_accumulates_and_reports_errors(self):
+        stream = llm.Stream(lambda kind, text: None)
+        for line in [b": keep-alive\n", b"data: not json\n",
+                     b'data: {"choices": [{"delta": {"reasoning": "hm"}}]}\n',
+                     b'data: {"choices": [{"delta": {"tool_calls": [{"index": 1, "id": "b", "function": {"name": "f", "arguments": {"x": 1}}}]}}]}\n',
+                     b'data: {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "a", "function": {"name": "g", "arguments": "{}"}}]}}]}\n',
+                     b"data: [DONE]\n"]:
+            stream.line(line)
+        message = stream.message()
+        self.assertEqual([c["id"] for c in message["tool_calls"]], ["a", "b"])
+        self.assertEqual(message["tool_calls"][1]["function"]["arguments"], '{"x": 1}')
+        self.assertEqual((message["content"], message["reasoning_content"]), (None, "hm"))
+        with self.assertRaises(llm.LLMError):
+            stream.line(b'data: {"error": {"message": "context full"}}\n')
 
     def test_cancel(self):
         turn = toolbox.Turn(chat_id=1, workspace=Path("."), sandbox_key="1")

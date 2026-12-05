@@ -13,6 +13,9 @@ from pathlib import Path
 from lobsta import __version__
 
 
+RICH_LIMIT = 30000   # rich messages hold 32,768 characters; leave room for Telegram's own counting
+
+
 class TelegramError(Exception):
     def __init__(self, message: str, retry_after: int = 0):
         super().__init__(message)
@@ -79,6 +82,19 @@ class Telegram:
                 if e.retry_after:
                     time.sleep(e.retry_after)
                 last = self.call("sendMessage", chat_id=chat_id, text=part, link_preview_options={"is_disabled": True})
+        return last
+
+    def send_rich(self, chat_id: int, markdown: str):
+        """A model's answer as a rich message: Telegram shows its Markdown, tables and math
+        included. Falls back to send() for any part Telegram refuses."""
+        last = None
+        for part in split_message(markdown, RICH_LIMIT):
+            try:
+                last = self.call("sendRichMessage", chat_id=chat_id, rich_message={"markdown": part})
+            except TelegramError as e:
+                if e.retry_after:
+                    time.sleep(e.retry_after)
+                last = self.send(chat_id, part)
         return last
 
     def send_file(self, chat_id: int, path: Path, caption: str = ""):

@@ -5,7 +5,16 @@ minor versions may change the config format (old formats keep loading where poss
 
 ## Unreleased
 
+### Added
+- **Answers appear as they're written**, in Telegram's streaming preview: "Thinking…" while the
+  model thinks, the tool it uses, then the text. A Stop button under it does what `/stop` does.
+- **Rich messages:** answers can have headings, tables and math (LaTeX), and be up to 32,768
+  characters in one message (was 4,096). Needs an up-to-date Telegram app; if Telegram refuses
+  one, the answer is sent the old way.
+
 ### Changed
+- **Answers fit the question:** short for simple questions, thorough and structured for complex
+  ones (the prompt asked for "concise"). New eval case `table`.
 - **Simpler `lobsta setup`:** three steps, and fewer questions.
   - Telegram: after the token, press Start in the bot's chat and confirm it's you. That pairs
     your account; no code to copy (the code still works if you skip this).

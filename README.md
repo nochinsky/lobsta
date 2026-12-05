@@ -41,7 +41,8 @@ start it in `tmux`.
 
 ## Use
 
-Write to the bot as you would to any assistant. You can send photos and files too. Research
+Write to the bot as you would to any assistant: answers appear as they're written, with
+headings, tables and math. Keep your Telegram app up to date to see them that way. You can send photos and files too. Research
 questions ("compare…", "find out…") take a minute or two: it searches several sources and
 cites them.
 
@@ -50,7 +51,7 @@ cites them.
 | `/new` | Start a new conversation |
 | `/sessions` | Continue an earlier conversation |
 | `/model` | Switch model |
-| `/stop` | Stop the current answer |
+| `/stop` | Stop the current answer (or tap Stop under it) |
 | `/status` | Model, server and conversation |
 
 | On your computer | |

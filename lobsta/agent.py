@@ -19,8 +19,8 @@ SYSTEM_PROMPT = """You are lobsta, a personal assistant chatting with the user o
 
 {tool_notes}
 - If you are unsure or a source fails, say so. Never invent facts, numbers or links.
-- Be helpful, direct and concise; go into depth when asked. Reply in the user's language.
-- Formatting: Telegram shows **bold**, *italic*, `code`, code blocks and [links](https://example.com). No tables or # headings."""
+- Be helpful and direct. Fit the length to the question: a few sentences for a simple one, a thorough, well-structured answer for a complex one. Reply in the user's language.
+- Formatting: Telegram shows Markdown: headings, lists, tables, **bold**, `code`, code blocks, [links](https://example.com) and LaTeX math ($x^2$, $$...$$)."""
 
 TOOL_NOTES = {
     "web_search": "- Search the web for anything current or checkable, and cite sources as links. fetch reads a page in full.",
@@ -226,8 +226,9 @@ def compact(model: Model, conv: Conversation, request_box: list, status: Callabl
 
 
 def run(config: Config, model: Model, conv: Conversation, tools: dict, turn: toolbox.Turn,
-        request_box: list, status: Callable[[str], None]) -> str:
-    """Process the conversation's latest user message; returns the final answer text."""
+        request_box: list, status: Callable[[str], None], stream: Callable[[str, str], None] | None = None) -> str:
+    """Process the conversation's latest user message; returns the final answer text. With
+    stream, model replies are streamed to it as they're written (see llm.Stream)."""
     schemas = [t.schema() for t in tools.values()]
     compact(model, conv, request_box, status)
     seen: dict[str, int] = {}   # identical calls in this turn: small models can loop on them
@@ -236,7 +237,7 @@ def run(config: Config, model: Model, conv: Conversation, tools: dict, turn: too
             raise llm.Cancelled()
         request = llm.Request()
         request_box[:] = [request]
-        reply = llm.chat(model, messages(config, model, conv, tools), schemas, request)
+        reply = llm.chat(model, messages(config, model, conv, tools), schemas, request, stream)
         calls = reply.get("tool_calls") or []
         message = {"role": "assistant", "content": reply.get("content") or ""}
         if reply.get("reasoning_content"):
@@ -268,7 +269,7 @@ def run(config: Config, model: Model, conv: Conversation, tools: dict, turn: too
     conv.append({"role": "user", "content": "[system: step limit reached; summarize what you found so far]"})
     request = llm.Request()
     request_box[:] = [request]
-    reply = llm.chat(model, messages(config, model, conv, tools), [], request)
+    reply = llm.chat(model, messages(config, model, conv, tools), [], request, stream)
     conv.append({"role": "assistant", "content": reply.get("content") or ""})
     return (reply.get("content") or "").strip()
 
