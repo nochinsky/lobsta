@@ -14,6 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
+      contents: read    # check out the code (needed when the repository is private)
       id-token: write   # trusted publishing; no API token stored
     steps:
       - uses: actions/checkout@v5
