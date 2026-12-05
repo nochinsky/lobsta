@@ -38,7 +38,7 @@ tools = []
 
 [[case]]
 name = "table"
-prompt = "Compare tea, coffee and mate on caffeine, taste and price in a table."
+prompt = "Put this in a table: Anna is 31 and lives in Athens, Ben is 27 and lives in Oslo, Chen is 45 and lives in Lyon."
 tools = []
 answer = "\\|[ :]*-{3,}[ :]*\\|"
 
