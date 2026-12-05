@@ -31,8 +31,10 @@ vision = true              # the model can read images
 ```
 
 **Context length.** Set `context` to the context size the server really uses (llama.cpp:
-`--ctx-size`). lobsta keeps each conversation within about 60% of it, leaving room for the
-answer. When a conversation gets longer, the oldest messages are left out.
+`--ctx-size`). When a conversation reaches about 60% of it, lobsta compacts it: the model writes
+a summary of the older part, and the latest turns stay word for word. The full conversation stays
+on disk. Models answer best with a smaller context, so you can set `context` lower than the
+server's to compact sooner.
 
 **API keys.** For a server that needs one, add `api_key = "…"`, or keep the key in a file
 (`api_key_file = "path"`) or an environment variable (`api_key_env = "NAME"`).

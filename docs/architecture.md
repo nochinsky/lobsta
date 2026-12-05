@@ -6,7 +6,7 @@
 |---|---|
 | `lobsta/cli.py` | `lobsta` (run in the foreground, banner), `setup`, `doctor`, `eval`, `config`, `sandbox` |
 | `lobsta/bot.py` | Telegram long-poll loop, pairing gate, commands and buttons, one worker thread per chat |
-| `lobsta/agent.py` | System prompt; the loop model → tool calls → results → model …; history window; uploads |
+| `lobsta/agent.py` | System prompt; the loop model → tool calls → results → model …; compaction and history window; uploads |
 | `lobsta/llm.py` | OpenAI-compatible `/chat/completions` client; requests cancellable from another thread |
 | `lobsta/config.py` | `~/.lobsta/config.toml` → dataclasses: models, search, sandbox |
 | `lobsta/store.py` | Conversations as folders (`history.jsonl` + `workspace/`); listing and switching |
@@ -34,12 +34,14 @@ sent to it, with a clear reply, until it is up. Keep it running with `tmux`/`scr
    queue, so each chat is processed in order while different chats run in parallel.
 3. The worker saves photos/files into the conversation's `workspace/`, appends the user message
    to `history.jsonl`, and calls `agent.run` with the chat's model.
-4. `agent.run` sends the system prompt, `window(conversation)`, the tool schemas and the model's
-   `extra` fields, if any. `window` resolves the current turn's images to data URLs (vision
-   models only), shortens old tool output, drops old reasoning, closes tool calls left
-   unanswered by a `/stop`, and trims from the oldest turn to fit ~60% of the context (text
-   counted as written, an image at a fixed ~1,000 tokens). If the current turn alone is too
-   long (a research turn with many pages), its oldest tool results are shortened.
+4. `agent.run` first compacts the conversation if it no longer fits its budget (see
+   Compaction). It then sends the system prompt (with the latest summary, if any),
+   `window(conversation)`, the tool schemas and the model's `extra` fields, if any. `window`
+   takes the messages since the latest summary, resolves the current turn's images to data URLs
+   (vision models only), shortens old tool output, drops old reasoning, and closes tool calls
+   left unanswered by a `/stop`. As a fallback (a failed summary), it trims from the oldest turn
+   to fit the budget; if the current turn alone is too long (a research turn with many pages),
+   its oldest tool results are shortened.
 5. Each tool call runs, its output (clipped to 6,000 characters) is appended as a `tool`
    message, and the model is called again — until it answers in plain text or `max_steps` (20)
    is reached, when it is asked to summarize. An identical call repeated in the same turn is
@@ -62,6 +64,25 @@ tuned so small local models work:
 - **Bounded turns:** 20 steps (room for research: several searches and pages), duplicate-call
   guard, `/stop`, per-call timeouts.
 - **Checked, not guessed:** `lobsta eval` per model, a smoke test that each tool gets used.
+
+## Compaction
+
+The budget is ~60% of the model's `context` (sizes counted as text as written, ~3 characters per
+token, an image at a fixed ~1,000 tokens). When the messages since the latest summary exceed it,
+the model is asked, without tools, to summarize everything but the latest turns (up to a quarter
+of the budget, at least the current one), building on the previous summary. The summary is
+appended to `history.jsonl` as `{"role": "summary", "content": …, "from": N}`: messages before
+index `N` are no longer sent, and nothing is deleted. The summary goes into the system prompt, which
+works with every chat template (some reject a second system message or two user messages in a
+row).
+
+Why: a local model answers best and fastest with a small context (quality drops well before the
+advertised maximum), and the request's beginning stays the same between compactions, so the server
+can reuse its cache; trimming the oldest turn instead changed the beginning on every message.
+The summary request may use ~75% of the context; if the older part is longer, the assistant's
+answers and tool results are abbreviated in it (marked), never the user's own messages, which
+carry what must be remembered. Measured on Qwen4 with a small context: facts given in the first
+message survive two compactions.
 
 ## Thinking and sampling
 

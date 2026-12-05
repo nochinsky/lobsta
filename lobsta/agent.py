@@ -86,10 +86,24 @@ def _size(m: dict) -> int:
     return n + 20
 
 
-def window(conv: Conversation, model: Model) -> list[dict]:
-    """The conversation as sent to the model: images resolved, old tool output shortened, and
-    trimmed from the start (at user-message boundaries) to fit ~60% of the context."""
-    msgs = conv.messages
+def _budget(model: Model) -> int:
+    """How much of the conversation the model gets, in characters: ~60% of its context (~3
+    characters per token), leaving room for tools, thinking and the answer."""
+    return int(model.context * 0.6 * 3)
+
+
+def _summary(conv: Conversation) -> tuple[str, int]:
+    """The latest summary of earlier messages, and the index of the first message it doesn't cover."""
+    for m in reversed(conv.messages):
+        if m["role"] == "summary":
+            return m["content"], m["from"]
+    return "", 0
+
+
+def _prepared(conv: Conversation, model: Model) -> list[dict]:
+    """The messages since the latest summary as the model sees them: the current turn's images
+    resolved, old tool output shortened, old reasoning dropped, interrupted tool calls closed."""
+    msgs = [m for m in conv.messages[_summary(conv)[1]:] if m["role"] != "summary"]
     last_user = max((i for i, m in enumerate(msgs) if m["role"] == "user"), default=0)
     out = []
     for i, m in enumerate(msgs):
@@ -102,8 +116,15 @@ def window(conv: Conversation, model: Model) -> list[dict]:
             if m["role"] == "tool" and len(m.get("content", "")) > OLD_TOOL_RESULT:
                 m["content"] = m["content"][:OLD_TOOL_RESULT] + "\n[... shortened ...]"
         out.append(m)
-    out = _close_interrupted(out)
-    budget = int(model.context * 0.6 * 3)   # ~3 characters per token
+    return _close_interrupted(out)
+
+
+def window(conv: Conversation, model: Model) -> list[dict]:
+    """The conversation as sent to the model. Compaction normally keeps it within the budget;
+    if it doesn't (a failed summary, one very long turn), the oldest turns are dropped and then
+    the current turn's oldest tool results shortened."""
+    out = _prepared(conv, model)
+    budget = _budget(model)
     sizes = [_size(m) for m in out]
     total, start = sum(sizes), 0
     while total > budget:
@@ -113,8 +134,6 @@ def window(conv: Conversation, model: Model) -> list[dict]:
         total -= sum(sizes[start:nxt])
         start = nxt
     out = out[start:]
-    # A long research turn (many searches and pages) can outgrow the budget on its own:
-    # shorten its oldest tool results first.
     for m in out:
         if total <= budget:
             break
@@ -124,18 +143,100 @@ def window(conv: Conversation, model: Model) -> list[dict]:
     return out
 
 
+def messages(config: Config, model: Model, conv: Conversation, tools: dict) -> list[dict]:
+    """The request's messages: system prompt (with the summary of earlier messages, if any) and
+    the conversation window."""
+    system = system_prompt(config, model, tools)
+    summary = _summary(conv)[0]
+    if summary:
+        system += f"\n\nSummary of the earlier part of this conversation:\n{summary}"
+    return [{"role": "system", "content": system}, *window(conv, model)]
+
+
+SUMMARY_PROMPT = """Below is the earlier part of your conversation with the user. Write the summary you will continue the conversation from: who the user is and what they prefer, what they asked, what you found or decided (with the numbers, names and source links that matter), files in /workspace, and anything still open. Long messages are abbreviated in this transcript, marked "[rest omitted here]"; they were complete, so don't note them as cut off. Plain text, at most 400 words, in the conversation's language."""
+KEEP_RECENT = 0.25   # share of the budget kept word for word when compacting: the latest turns
+
+
+def _transcript(msgs: list[dict], limit: int) -> str:
+    """Messages as plain text for the summary request. If that is longer than limit, the
+    assistant's answers and tool results are shortened, never dropped: the user's own messages
+    carry what must be remembered."""
+    def short(s: str, n: int) -> str:
+        return s if len(s) <= n else s[:n] + " [rest omitted here]"
+
+    def text(m: dict, cap: int) -> str:
+        content = m.get("content") or ""
+        if isinstance(content, list):
+            content = " ".join(p.get("text", "") if p.get("type") == "text" else f"[image {p.get('path', '')}]"
+                               for p in content)
+        if m["role"] == "user":
+            return f"User: {short(content, 4000)}"
+        if m["role"] == "tool":
+            return f"[tool result] {short(content, cap // 4)}"
+        calls = ", ".join(f"{c['function']['name']} {c['function'].get('arguments') or ''}"[:200]
+                          for c in m.get("tool_calls") or [])
+        return f"Assistant: {short(content, cap)}" + (f" [used {calls}]" if calls else "")
+
+    for cap in (4000, 1500, 600, 200):
+        out = "\n\n".join(t for m in msgs if (t := text(m, cap)).strip() not in ("User:", "Assistant:", "[tool result]"))
+        if len(out) <= limit:
+            break
+    return out[-limit:]   # only if the user's messages alone don't fit
+
+
+def compact(model: Model, conv: Conversation, request_box: list, status: Callable[[str], None]) -> bool:
+    """When the conversation since the latest summary no longer fits the budget, summarize all
+    but its latest turns with the model; the summary is stored in the history (nothing is
+    deleted). A small context keeps a local model accurate and fast, and since this happens
+    once per budget's worth of conversation, the server can reuse its cache in between."""
+    budget = _budget(model)
+    if sum(_size(m) for m in _prepared(conv, model)) <= budget:
+        return False
+    old_summary, start = _summary(conv)
+    msgs = conv.messages
+    users = [i for i in range(start, len(msgs)) if msgs[i]["role"] == "user"]
+    if len(users) < 2:
+        return False   # only the current turn: nothing earlier to summarize
+    keep, tail = users[-1], sum(_size(m) for m in msgs[users[-1]:] if m["role"] != "summary")
+    for a, b in zip(reversed(users[:-1]), reversed(users[1:])):
+        tail += sum(_size(m) for m in msgs[a:b] if m["role"] != "summary")
+        if tail > budget * KEEP_RECENT:
+            break
+        keep = a
+    older = [m for m in msgs[start:keep] if m["role"] != "summary"]
+    if not older:
+        return False
+    status("🗜 Summarizing the earlier conversation")
+    prompt = SUMMARY_PROMPT + (f"\n\nSummary of what came before:\n{old_summary}" if old_summary else "")
+    # no tools and a short answer: this request may use ~75% of the context (the rest: thinking)
+    prompt += "\n\nConversation:\n" + _transcript(older, int(model.context * 0.75 * 3))
+    request = llm.Request()
+    request_box[:] = [request]
+    try:
+        reply = llm.chat(model, [{"role": "user", "content": prompt}], [], request)
+    except llm.Cancelled:
+        raise
+    except llm.LLMError:
+        return False   # the window's trimming still keeps the request within the context
+    text = (reply.get("content") or "").strip()
+    if not text:
+        return False
+    conv.append({"role": "summary", "content": text, "from": keep})
+    return True
+
+
 def run(config: Config, model: Model, conv: Conversation, tools: dict, turn: toolbox.Turn,
         request_box: list, status: Callable[[str], None]) -> str:
     """Process the conversation's latest user message; returns the final answer text."""
     schemas = [t.schema() for t in tools.values()]
+    compact(model, conv, request_box, status)
     seen: dict[str, int] = {}   # identical calls in this turn: small models can loop on them
     for step in range(config.max_steps):
         if turn.cancelled.is_set():
             raise llm.Cancelled()
         request = llm.Request()
         request_box[:] = [request]
-        messages = [{"role": "system", "content": system_prompt(config, model, tools)}, *window(conv, model)]
-        reply = llm.chat(model, messages, schemas, request)
+        reply = llm.chat(model, messages(config, model, conv, tools), schemas, request)
         calls = reply.get("tool_calls") or []
         message = {"role": "assistant", "content": reply.get("content") or ""}
         if reply.get("reasoning_content"):
@@ -167,8 +268,7 @@ def run(config: Config, model: Model, conv: Conversation, tools: dict, turn: too
     conv.append({"role": "user", "content": "[system: step limit reached; summarize what you found so far]"})
     request = llm.Request()
     request_box[:] = [request]
-    reply = llm.chat(model, [{"role": "system", "content": system_prompt(config, model, tools)}, *window(conv, model)],
-                     [], request)
+    reply = llm.chat(model, messages(config, model, conv, tools), [], request)
     conv.append({"role": "assistant", "content": reply.get("content") or ""})
     return (reply.get("content") or "").strip()
 

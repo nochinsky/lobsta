@@ -63,6 +63,112 @@ class LoopingModel(BaseHTTPRequestHandler):
         pass
 
 
+class Summarizer(BaseHTTPRequestHandler):
+    """Requests without tools are summary requests: answered with a summary (or HTTP 500 when
+    `fail` is set). Chat requests are answered with "fine". Every request body is recorded."""
+    bodies: list = []
+    fail = False
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        Summarizer.bodies.append(body)
+        if "tools" not in body and Summarizer.fail:
+            self.send_response(500)
+            self.end_headers()
+            return
+        text = f"SUMMARY-{len(Summarizer.bodies)}" if "tools" not in body else "fine"
+        data = json.dumps({"choices": [{"message": {"role": "assistant", "content": text}}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+class Compaction(unittest.TestCase):
+    def setUp(self):
+        Summarizer.bodies, Summarizer.fail = [], False
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Summarizer)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.tmp = tempfile.TemporaryDirectory()
+        d = Path(self.tmp.name)
+        # context 2000 tokens: the budget is ~3,600 characters
+        self.model = Model(name="m", base_url=f"http://127.0.0.1:{self.server.server_port}/v1", model="m", context=2000)
+        self.config = Config(home=d, telegram_token="t", models={"m": self.model},
+                             sandbox=Sandbox(enabled=False), search=Search(provider="none"))
+        self.conv = Chat(d / "chats", 1).conversation()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.tmp.cleanup()
+
+    def turns(self, first: int, n: int):
+        for i in range(first, first + n):
+            self.conv.append({"role": "user", "content": f"q{i} " + "x" * 400})
+            self.conv.append({"role": "assistant", "content": f"a{i} " + "y" * 200})
+
+    def ask(self, text: str, statuses: list) -> str:
+        self.conv.append({"role": "user", "content": text})
+        turn = toolbox.Turn(chat_id=1, workspace=self.conv.workspace, sandbox_key="1")
+        return agent.run(self.config, self.model, self.conv, toolbox.build(self.config), turn, [], statuses.append)
+
+    def test_long_conversation_is_summarized_and_recent_turns_kept(self):
+        self.turns(0, 7)   # ~4,300 characters: over the budget
+        statuses = []
+        self.assertEqual(self.ask("latest question", statuses), "fine")
+        self.assertEqual(statuses, ["🗜 Summarizing the earlier conversation"])
+        summary_request, chat_request = Summarizer.bodies
+        self.assertNotIn("tools", summary_request)
+        self.assertIn("q0 ", summary_request["messages"][0]["content"])
+        system, *rest = chat_request["messages"]
+        self.assertIn("Summary of the earlier part of this conversation:\nSUMMARY-1", system["content"])
+        texts = [m["content"] for m in rest]
+        self.assertFalse(any(t.startswith("q0 ") for t in texts), "summarized turns are not sent again")
+        self.assertEqual(texts[-1], "latest question")
+        self.assertTrue(any(t.startswith("q6 ") for t in texts), "the latest turns are kept word for word")
+        self.assertEqual(len([m for m in self.conv.messages if m["role"] == "user"]), 8, "nothing is deleted")
+        self.assertEqual(self.conv.messages[-2]["role"], "summary")
+
+        # The next compaction builds on the previous summary.
+        Summarizer.bodies = []
+        self.turns(10, 6)
+        self.ask("another question", [])
+        self.assertIn("Summary of what came before:\nSUMMARY-1", Summarizer.bodies[0]["messages"][0]["content"])
+        self.assertNotIn("q0 ", Summarizer.bodies[0]["messages"][0]["content"])
+        self.assertIn("SUMMARY-1", Summarizer.bodies[-1]["messages"][0]["content"], "the newest summary is used")
+        summaries = [m for m in self.conv.messages if m["role"] == "summary"]
+        self.assertEqual(len(summaries), 2)
+        self.assertGreater(summaries[1]["from"], summaries[0]["from"])
+
+    def test_transcript_shortens_answers_not_the_users_facts(self):
+        msgs = [{"role": "user", "content": "remember: my favourite colour is teal"},
+                *[m for i in range(5) for m in ({"role": "user", "content": f"question {i}"},
+                                                {"role": "assistant", "content": "long answer " * 400})]]
+        text = agent._transcript(msgs, 6000)
+        self.assertLessEqual(len(text), 6000)
+        self.assertIn("User: remember: my favourite colour is teal", text)
+        self.assertIn("User: question 4", text)
+        self.assertEqual(agent._transcript(msgs[:1], 6000), "User: remember: my favourite colour is teal")
+
+    def test_short_conversation_is_not_summarized(self):
+        self.turns(0, 2)
+        self.assertEqual(self.ask("hi", []), "fine")
+        self.assertEqual(len(Summarizer.bodies), 1)
+        self.assertFalse(any(m["role"] == "summary" for m in self.conv.messages))
+
+    def test_failed_summary_falls_back_to_trimming(self):
+        Summarizer.fail = True
+        self.turns(0, 10)
+        self.assertEqual(self.ask("latest question", []), "fine")
+        chat_request = Summarizer.bodies[-1]
+        self.assertFalse(any(m["role"] == "summary" for m in self.conv.messages))
+        self.assertLess(sum(len(str(m.get("content"))) for m in chat_request["messages"][1:]), 3600 + 700)
+        self.assertEqual(chat_request["messages"][-1]["content"], "latest question")
+
+
 class AgentLoop(unittest.TestCase):
     def test_repeated_call_is_not_rerun(self):
         server = ThreadingHTTPServer(("127.0.0.1", 0), LoopingModel)

@@ -22,7 +22,7 @@ One `[models.NAME]` section per model; see [Models and servers](models.md).
 |---|---|---|
 | `base_url` | | Server address, ending in `/v1` |
 | `model` | | The model's name on the server |
-| `context` | `32768` | Context length in tokens |
+| `context` | `32768` | Context length in tokens. Conversations are compacted at about 60% of it |
 | `vision` | `false` | The model can read images |
 | `api_key`, `api_key_file`, `api_key_env` | | API key, if the server needs one |
 | `timeout` | `900` | Seconds to wait for an answer (includes loading the model) |

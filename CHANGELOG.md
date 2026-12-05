@@ -11,6 +11,11 @@ minor versions may change the config format (old formats keep loading where poss
   context: its oldest page reads are shortened first. (A prompt line asking for more searches
   was measured and left out: the model already searches several times, and the line made it
   drop citations.)
+- **Compaction.** When a conversation reaches ~60% of the model's `context`, the model
+  summarizes the older part and the latest turns stay word for word (the summary is stored in
+  the history; nothing is deleted). Long chats keep their beginning, the model works with a
+  smaller context, and the server can reuse its cache between compactions. Before, the oldest
+  messages were silently dropped, one more on every message.
 - `lobsta setup` also finds SGLang servers (port 30000).
 
 ### Fixed
