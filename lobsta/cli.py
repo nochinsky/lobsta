@@ -92,8 +92,7 @@ def cmd_run(args) -> int:
     if config.sandbox.enabled:
         problem = sandbox.get(config.sandbox).check()
         sandbox_ok = not problem
-        runtime = sandbox.get(config.sandbox).runtime
-        print(f"  sandbox   {OK} python ({runtime})" if sandbox_ok
+        print(f"  sandbox   {OK} python (Podman)" if sandbox_ok
               else f"  sandbox   {WARN} {problem} — using calc instead of python")
     if code := Access(home).ensure_code():
         print(f"  pairing   send  /pair {code}  to @{bot_name} in Telegram")
@@ -167,7 +166,7 @@ def cmd_doctor(args) -> int:
             line(False, f"search ({config.search.provider})", str(e))
     if config.sandbox.enabled:
         problem = sandbox.get(config.sandbox).check()
-        line(not problem, "sandbox", problem or f"{config.sandbox.image} ready ({sandbox.get(config.sandbox).runtime})")
+        line(not problem, "sandbox", problem or f"{config.sandbox.image} ready (Podman)")
     newer = update.available(args.home)
     line(None if newer else True, "version", f"lobsta {newer} is out: {update.COMMAND}" if newer
          else f"{__version__} (newest)" if update.latest(args.home) else f"{__version__} (couldn't check for updates)")

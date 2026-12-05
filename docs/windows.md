@@ -10,8 +10,7 @@ Windows: model server (127.0.0.1:8080)  ◄──  WSL2: lobsta and Podman
 ## 1. Install WSL
 
 In PowerShell: `wsl --install -d Ubuntu`, then open Ubuntu. Ubuntu comes with Python; the
-installer in the [README](../README.md#install) adds pipx and Podman. (Docker Engine or Docker
-Desktop work too; lobsta uses Podman when both are installed.)
+installer in the [README](../README.md#install) adds pipx and Podman.
 
 ## 2. Let WSL reach the model server
 

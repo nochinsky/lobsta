@@ -38,7 +38,6 @@ class Model:
 @dataclass
 class Sandbox:
     enabled: bool = True
-    docker: str = ""           # how to run containers, e.g. "podman" or "sudo docker"; "": Podman if installed, else Docker
     image: str = "lobsta-sandbox:1"
     memory: str = "2g"
     cpus: float = 2

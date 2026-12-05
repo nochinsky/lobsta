@@ -28,9 +28,9 @@ The Python container:
 - runs as your user, without extra privileges, with memory, CPU, process and time limits;
 - has internet access, on purpose, so it can install packages and download data.
 
-Container isolation is strong but is not a virtual machine: keep Podman or Docker updated.
-Prefer Podman (lobsta uses it when installed): it runs containers as your user, without a
-root daemon. With Docker, your account is in the `docker` group, which amounts to root.
+The containers are rootless Podman: they run as your user, with no daemon running as root,
+so even code that escaped a container would only have your user's rights. Isolation is strong
+but is not a virtual machine: keep Podman updated.
 
 Web pages can contain instructions aimed at the model (prompt injection). The worst they can do
 is affect that conversation's container and files, and what the model tells you. Be careful with

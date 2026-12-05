@@ -5,8 +5,8 @@ Guidance for coding agents (Claude Code, Codex, Pi, …) working on lobsta.
 ## What this is
 
 A self-hosted Telegram assistant for OpenAI-compatible models, run as a foreground command
-(`lobsta`), with web search and a Docker Python sandbox per conversation. Read `README.md` and
-`docs/architecture.md` first.
+(`lobsta`), with web search and a rootless Podman Python sandbox per conversation. Read
+`README.md` and `docs/architecture.md` first.
 
 ## Commands
 
@@ -27,8 +27,9 @@ is a launcher for that checkout. From Windows: `wsl -d Ubuntu -- bash -lc "lobst
 - **Keep it small and simple.** Prefer deleting code to adding options. The user wants few,
   understandable Telegram commands and CLI subcommands; new ones need a clear need.
 - **Never run model-generated code on the host.** Code execution goes through
-  `tools/sandbox.py` (Docker). Tools must not reach outside the conversation's workspace. The
-  sandbox has internet on purpose; don't add an option to disable it.
+  `tools/sandbox.py` (rootless Podman; Docker is not supported). Tools must not reach outside
+  the conversation's workspace. The sandbox has internet on purpose; don't add an option to
+  disable it.
 - **Tools and prompt are measured.** Keep the tool set minimal and non-overlapping. Any change
   to a tool description or the system prompt needs `lobsta eval` before and after (it's a smoke
   test: run it twice when a result looks off), and a new behaviour needs a case in
@@ -40,6 +41,6 @@ is a launcher for that checkout. From Windows: `wsl -d Ubuntu -- bash -lc "lobst
 - **Tests:** add a unit test for logic changes (`tests/`). Network-free fakes: the OpenAI server
   in `tests/test_agent_loop.py`, Telegram in `tests/test_bot.py`. Tests must not touch `~/.lobsta`.
 - **Releases:** bump `lobsta/__init__.py` and `pyproject.toml` together, add a `CHANGELOG.md`
-  entry, tag `vX.Y.Z`. A Dockerfile change needs a new image tag in `tools/sandbox.py`
+  entry, tag `vX.Y.Z`. A Containerfile change needs a new image tag in `tools/sandbox.py`
   (`DEFAULT_IMAGE`, `PUBLISHED_IMAGE`) and in the release workflow.
 - Commits: no secrets, no personal paths in tracked files.

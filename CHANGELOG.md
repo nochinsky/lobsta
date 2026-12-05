@@ -26,10 +26,12 @@ minor versions may change the config format (old formats keep loading where poss
   says so when it starts, in `lobsta doctor` and in `/status`. It never updates itself.
 
 ### Changed
-- **Podman first:** the sandbox runs with Podman when it is installed (rootless, no daemon),
-  otherwise Docker. `sandbox.docker` in `config.toml` still picks one explicitly. Setup,
-  `lobsta doctor` and the start banner say which is used. With Podman, get the image once
-  with `lobsta sandbox build` (Podman keeps its own images).
+- **Podman only; Docker is no longer supported.** The sandbox runs in rootless Podman: no
+  daemon running as root, and code that escaped a container would only have your user's
+  rights (Docker's `docker` group amounts to root). `sandbox.docker` in `config.toml` is
+  ignored. To move: `sudo apt install podman`, then `lobsta sandbox build` (Podman keeps its
+  own images); `docker rmi lobsta-sandbox:1` frees the old image. The sandbox `Dockerfile` is
+  now `Containerfile` (same image).
 - **Answers fit the question:** short for simple questions, thorough and structured for complex
   ones (the prompt asked for "concise"). New eval case `table`.
 - **Simpler `lobsta setup`:** three steps, and fewer questions.

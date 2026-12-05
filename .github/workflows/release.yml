@@ -33,14 +33,11 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v5
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      # Tag 1 must match PUBLISHED_IMAGE in lobsta/tools/sandbox.py; bump both when the Dockerfile changes.
+      - name: Log in to ghcr.io
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
+      # Tag 1 must match PUBLISHED_IMAGE in lobsta/tools/sandbox.py; bump both when the Containerfile changes.
       - name: Build and push
         run: |
           image=ghcr.io/${{ github.repository_owner }}/lobsta-sandbox
-          docker build -t $image:1 lobsta/data
-          docker push $image:1
+          podman build -t $image:1 lobsta/data
+          podman push $image:1

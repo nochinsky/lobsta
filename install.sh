@@ -19,7 +19,7 @@ python_ok() { python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/d
 missing=""
 python_ok || missing="$missing python"
 has pipx || missing="$missing pipx"
-has podman || missing="$missing podman"   # preferred over Docker: rootless, no daemon
+has podman || missing="$missing podman"   # the sandbox: rootless containers, no daemon
 if [ -n "$missing" ]; then
     if has apt-get; then
         pm="apt-get install -y"; names="python:python3 pipx:pipx podman:podman"
@@ -49,7 +49,7 @@ if [ -n "$missing" ]; then
     $sudo $pm $packages || fail "could not install:$packages"
 fi
 python_ok || fail "lobsta needs Python 3.11 or newer; this system has $(python3 --version 2>&1)"
-has podman || has docker || say "Note: without Podman or Docker, lobsta uses a calculator instead of Python."
+has podman || say "Note: without Podman, lobsta uses a calculator instead of Python."
 
 # ---- lobsta ----
 bin=$(pipx environment --value PIPX_BIN_DIR 2>/dev/null || printf '%s' "$HOME/.local/bin")

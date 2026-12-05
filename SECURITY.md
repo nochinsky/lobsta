@@ -1,6 +1,6 @@
 # Security policy
 
-lobsta runs a bot that can execute model-written Python (in Docker) on your machine, so security
+lobsta runs a bot that can execute model-written Python (in a rootless Podman container) on your machine, so security
 reports are very welcome.
 
 **Please don't open a public issue for a vulnerability.** Use GitHub's private reporting:

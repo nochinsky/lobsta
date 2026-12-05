@@ -38,13 +38,13 @@ jobs:
           /tmp/venv/bin/pip install dist/*.whl
           /tmp/venv/bin/lobsta --version
           /tmp/venv/bin/lobsta --help
-          /tmp/venv/bin/python -c "import importlib.resources as r; assert (r.files('lobsta') / 'data' / 'Dockerfile').is_file()"
+          /tmp/venv/bin/python -c "import importlib.resources as r; assert (r.files('lobsta') / 'data' / 'Containerfile').is_file()"
 
   sandbox-image:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - name: Build the sandbox image
-        run: docker build -t lobsta-sandbox:ci lobsta/data
+        run: podman build -t lobsta-sandbox:ci lobsta/data
       - name: Smoke test
-        run: docker run --rm lobsta-sandbox:ci python -c "import numpy, pandas, matplotlib, scipy, sympy, requests, openpyxl; print('ok')"
+        run: podman run --rm lobsta-sandbox:ci python -c "import numpy, pandas, matplotlib, scipy, sympy, requests, openpyxl; print('ok')"

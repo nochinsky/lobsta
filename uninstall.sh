@@ -1,7 +1,7 @@
 #!/bin/sh
-# lobsta uninstaller. Removes lobsta's sandbox containers and images (Podman and Docker) and
-# the lobsta command, then asks before deleting ~/.lobsta (settings, bot token, paired
-# accounts, conversations). Podman, Docker, pipx and Python stay installed.
+# lobsta uninstaller. Removes lobsta's sandbox containers and image (Podman) and the lobsta
+# command, then asks before deleting ~/.lobsta (settings, bot token, paired accounts,
+# conversations). Podman, pipx and Python stay installed.
 #
 #   curl -fsSL https://raw.githubusercontent.com/nochinsky/lobsta/main/uninstall.sh | sh
 set -u
@@ -18,19 +18,18 @@ if [ -f "$home/lobsta.lock" ] && has flock && ! flock -n "$home/lobsta.lock" tru
     exit 1
 fi
 
-for runtime in podman docker; do
-    has "$runtime" || continue
-    containers=$("$runtime" ps -aq --filter label=lobsta.sandbox 2>/dev/null)
+if has podman; then
+    containers=$(podman ps -aq --filter label=lobsta.sandbox 2>/dev/null)
     if [ -n "$containers" ]; then
         # shellcheck disable=SC2086
-        "$runtime" rm -f $containers >/dev/null 2>&1 && say "Removed lobsta's $runtime containers."
+        podman rm -f $containers >/dev/null 2>&1 && say "Removed lobsta's containers."
     fi
-    images=$("$runtime" images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -E '(^|/)lobsta-sandbox:')
+    images=$(podman images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -E '(^|/)lobsta-sandbox:')
     if [ -n "$images" ]; then
         # shellcheck disable=SC2086
-        "$runtime" rmi -f $images >/dev/null 2>&1 && say "Removed the sandbox image from $runtime:" $images
+        podman rmi -f $images >/dev/null 2>&1 && say "Removed the sandbox image:" $images
     fi
-done
+fi
 
 if has pipx && pipx list --short 2>/dev/null | grep -q '^lobsta '; then
     pipx uninstall lobsta >/dev/null && say "Removed the lobsta command."

@@ -286,12 +286,10 @@ class SearchProviders(unittest.TestCase):
             redirect.redirect_request(None, None, 302, "Found", {}, "http://127.0.0.1:8080/")
 
 
-FAKE_DOCKER = """import json, sys
+FAKE_PODMAN = """import json, sys
 args = sys.argv[1:]
 with open(sys.argv[0] + ".log", "a") as f:
     f.write(json.dumps(args) + "\\n")
-if args[0] == "info":
-    print(open(sys.argv[0] + ".info").read())
 sys.exit(1 if args[0] == "inspect" else 0)
 """
 
@@ -343,39 +341,25 @@ class UpdateCheck(unittest.TestCase):
 
 
 class SandboxContainer(unittest.TestCase):
-    def test_podman_is_preferred_unless_configured(self):
+    def test_missing_podman_is_explained(self):
         from unittest import mock
-        from lobsta.tools.sandbox import Sandbox as Box, runtime_command
-        with mock.patch("shutil.which", lambda name: "/usr/bin/podman" if name == "podman" else None):
-            self.assertEqual(runtime_command(), "podman")
-            self.assertEqual(Box(Sandbox()).runtime, "Podman")
-            self.assertEqual(runtime_command("sudo docker"), "sudo docker")
-            self.assertEqual(Box(Sandbox(docker="sudo docker")).runtime, "Docker")
-        with mock.patch("shutil.which", lambda name: None):
-            self.assertEqual(runtime_command(), "docker")
-            with mock.patch("subprocess.run", side_effect=FileNotFoundError):
-                self.assertIn("neither Podman nor Docker", Box(Sandbox()).check())
+        from lobsta.tools.sandbox import Sandbox as Box
+        with mock.patch("subprocess.run", side_effect=FileNotFoundError):
+            self.assertIn("sudo apt install podman", Box(Sandbox()).check())
 
-    def started_with(self, d: Path, name: str, info: str = "[]") -> list[str]:
+    def test_container_is_locked_down_and_runs_as_the_user(self):
         import sys
         from lobsta.tools.sandbox import Sandbox as Box
-        fake = d / name
-        fake.write_text(FAKE_DOCKER)
-        (d / f"{name}.info").write_text(info)
-        Box(Sandbox(docker=f"{sys.executable} {fake}")).ensure("1-x", d / "ws")
-        calls = [json.loads(line) for line in (d / f"{name}.log").read_text().splitlines()]
-        run = next(c for c in calls if c[0] == "run")
-        self.assertIn("--cap-drop", run)
-        self.assertIn("HOME=/tmp", run)
-        return run
-
-    def test_code_runs_as_the_user_not_root(self):
-        import os
         with tempfile.TemporaryDirectory() as d:
-            run = self.started_with(Path(d), "docker")
-            self.assertEqual(run[run.index("--user") + 1], f"{os.getuid()}:{os.getgid()}")
-            self.assertNotIn("--user", self.started_with(Path(d), "rootless-docker", '["name=rootless"]'))
-            self.assertIn("--userns=keep-id", self.started_with(Path(d), "podman"))
+            fake = Path(d) / "podman"
+            fake.write_text(FAKE_PODMAN)
+            Box(Sandbox(), command=f"{sys.executable} {fake}").ensure("1-x", Path(d) / "ws")
+            calls = [json.loads(line) for line in (Path(d) / "podman.log").read_text().splitlines()]
+            run = next(c for c in calls if c[0] == "run")
+            for flag in ("--userns=keep-id", "--init", "HOME=/tmp", "no-new-privileges"):
+                self.assertIn(flag, run)
+            self.assertEqual(run[run.index("--cap-drop") + 1], "ALL")
+            self.assertEqual(run[run.index("-v") + 1], f"{(Path(d) / 'ws').resolve()}:/workspace")
 
 
 class Conversations(unittest.TestCase):

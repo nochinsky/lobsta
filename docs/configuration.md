@@ -42,12 +42,11 @@ Keys can also be given as `…_file` or `…_env`, like model API keys.
 
 ## Sandbox
 
-Python runs in a Docker container per conversation, with internet access.
+Python runs in a rootless Podman container per conversation, with internet access.
 
 | Setting | Default | |
 |---|---|---|
 | `enabled` | `true` | `false`: no Python; a calculator instead |
-| `docker` | Podman if installed, else Docker | How to run containers, e.g. `"podman"` or `"sudo docker"`. Podman runs rootless, without a daemon |
 | `image` | `"lobsta-sandbox:1"` | Built or downloaded by `lobsta sandbox build` |
 | `memory` | `"2g"` | Memory limit |
 | `cpus` | `2` | CPU limit |

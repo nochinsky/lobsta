@@ -16,8 +16,7 @@ model, searches the web, reads pages, and runs Python for exact calculations, fi
 - Linux, or Windows with WSL2 ([guide](https://github.com/nochinsky/lobsta/blob/main/docs/windows.md))
 - Python 3.11 or newer, and [pipx](https://pipx.pypa.io) (Ubuntu: `sudo apt install pipx && pipx ensurepath`)
 - A model server ([how to start and connect one](https://github.com/nochinsky/lobsta/blob/main/docs/models.md))
-- Podman or Docker, to run Python (optional: without it, lobsta uses a simple calculator).
-  Podman is preferred: rootless, no daemon
+- Podman, to run Python (optional: without it, lobsta uses a simple calculator)
 
 ## Install
 
@@ -37,7 +36,7 @@ Setup walks you through:
 2. **Model.** Pick one of the model servers running on your computer, or type the address of one
    ([details](https://github.com/nochinsky/lobsta/blob/main/docs/models.md)). lobsta asks the
    server for the context length and whether the model reads images.
-3. **Python sandbox.** lobsta downloads it (~1 GB, once) if Podman or Docker is installed.
+3. **Python sandbox.** lobsta downloads it (~1 GB, once) if Podman is installed.
 
 Web search works without an account or key (Exa); `lobsta config` changes it.
 
@@ -86,9 +85,8 @@ the [changelog](https://github.com/nochinsky/lobsta/blob/main/CHANGELOG.md).
 curl -fsSL https://raw.githubusercontent.com/nochinsky/lobsta/main/uninstall.sh | sh
 ```
 
-It removes lobsta, its sandbox containers and image (from Podman and Docker), then asks before
-deleting `~/.lobsta` (settings, bot token, paired accounts, conversations). Podman, Docker and
-pipx stay installed. The Telegram bot itself stays too: delete it with `/deletebot` to
+It removes lobsta, its sandbox containers and image, then asks before deleting `~/.lobsta`
+(settings, bot token, paired accounts, conversations). Podman and pipx stay installed. The Telegram bot itself stays too: delete it with `/deletebot` to
 @BotFather.
 
 ## Documentation
