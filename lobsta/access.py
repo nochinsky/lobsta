@@ -10,6 +10,8 @@ from __future__ import annotations
 import secrets
 from pathlib import Path
 
+from lobsta.store import write_atomic
+
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # no 0/O, 1/I
 
 
@@ -34,8 +36,8 @@ class Access:
 
     def new_code(self) -> str:
         code = "".join(secrets.choice(ALPHABET) for _ in range(8))
-        self.code_file.write_text(f'# One-time pairing code: send "/pair {code}" to the bot. Deleted after use.\n{code}\n',
-                                  encoding="utf-8")
+        write_atomic(self.code_file, f'# One-time pairing code: send "/pair {code}" to the bot. Deleted after use.\n{code}\n',
+                     0o600)
         self.failures = 0
         return code
 
@@ -65,6 +67,6 @@ class Access:
         """Allow this account (pairing by code, or confirmed during setup) and drop the code."""
         existing = self.allowed_file.read_text(encoding="utf-8") if self.allowed_file.exists() else \
             "# Telegram user IDs allowed to use the bot, one per line (added by pairing).\n"
-        self.allowed_file.write_text(existing.rstrip("\n") + f"\n{user_id}\n", encoding="utf-8")
+        write_atomic(self.allowed_file, existing.rstrip("\n") + f"\n{user_id}\n", 0o600)
         self.code_file.unlink(missing_ok=True)
         self.failures = 0

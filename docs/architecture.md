@@ -4,12 +4,13 @@
 
 | File | Job |
 |---|---|
-| `lobsta/cli.py` | `lobsta` (run in the foreground, banner), `setup`, `doctor`, `eval`, `config`, `sandbox` |
+| `lobsta/cli.py` | `lobsta` (run in the foreground, banner), `doctor`, `eval`, `config`, `sandbox` |
+| `lobsta/setup.py` | `lobsta setup`: token and pairing, model (facts asked from the server), sandbox; environment checks |
 | `lobsta/bot.py` | Telegram long-poll loop, pairing gate, commands and buttons, one worker thread per chat |
 | `lobsta/agent.py` | System prompt; the loop model → tool calls → results → model …; compaction and history window; uploads |
 | `lobsta/llm.py` | OpenAI-compatible `/chat/completions` client; requests cancellable from another thread |
 | `lobsta/config.py` | `~/.lobsta/config.toml` → dataclasses: models, search, sandbox |
-| `lobsta/store.py` | Conversations as folders (`history.jsonl` + `workspace/`); listing and switching |
+| `lobsta/store.py` | Conversations as folders (`history.jsonl` + `workspace/`); listing and switching; `write_atomic` (temp file + rename) for every file that is rewritten |
 | `lobsta/access.py` | `allowed-users` file and one-time pairing codes |
 | `lobsta/telegram.py` | Bot API client (JSON + multipart uploads), rich messages, Markdown → Telegram HTML (fallback) |
 | `lobsta/evals.py` | `lobsta eval`: smoke test on realistic cases (`data/evals.toml`): tool choice and answers |

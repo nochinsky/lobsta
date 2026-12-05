@@ -5,6 +5,12 @@ minor versions may change the config format (old formats keep loading where poss
 
 ## Unreleased
 
+### Fixed
+- After a crash while a message was being saved, the next message was lost too (it was
+  appended to the half-written line). It now starts on a new line.
+- `allowed-users`, `state.json`, the token and `config.toml` are written whole (temporary file,
+  then rename): a crash can no longer leave them half-written, e.g. unpairing you.
+
 ### Added
 - **Answers appear as they're written**, in Telegram's streaming preview: "Thinking…" while the
   model thinks, the tool it uses, then the text. A Stop button under it does what `/stop` does.

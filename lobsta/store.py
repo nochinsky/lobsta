@@ -7,12 +7,26 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 CONVERSATION_ID = re.compile(r"^\d{8}-\d{6}$")
+
+
+def write_atomic(path: Path, text: str, mode: int = 0o644):
+    """Replace a file's content all at once: after a crash it holds the old text or the new,
+    never half of it. The file gets `mode` from the start (secrets are never readable by others)."""
+    tmp = path.with_name(f".{path.name}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.chmod(tmp, mode)   # os.open's mode is reduced by the umask
+    os.replace(tmp, path)
 
 
 @dataclass
@@ -28,6 +42,7 @@ class Summary:
 class Conversation:
     dir: Path
     messages: list[dict] = field(default_factory=list)
+    torn: bool = False   # history.jsonl ends in a half-written line (a crash while saving)
 
     @property
     def id(self) -> str:
@@ -46,7 +61,9 @@ class Conversation:
         (path / "workspace").mkdir(parents=True, exist_ok=True)
         conv = cls(path)
         if conv.history_file.exists():
-            for line in conv.history_file.read_text(encoding="utf-8").splitlines():
+            text = conv.history_file.read_text(encoding="utf-8")
+            conv.torn = bool(text) and not text.endswith("\n")
+            for line in text.splitlines():
                 if line.strip():
                     try:
                         conv.messages.append(json.loads(line))
@@ -57,7 +74,9 @@ class Conversation:
     def append(self, message: dict):
         self.messages.append(message)
         with self.history_file.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(message, ensure_ascii=False) + "\n")
+            # after a torn line, start a new one: otherwise this message would be lost with it
+            f.write(("\n" if self.torn else "") + json.dumps(message, ensure_ascii=False) + "\n")
+        self.torn = False
 
 
 class Chat:
@@ -72,7 +91,7 @@ class Chat:
         self._conversation: Conversation | None = None
 
     def save(self):
-        self.state_file.write_text(json.dumps(self.state, indent=2), encoding="utf-8")
+        write_atomic(self.state_file, json.dumps(self.state, indent=2))
 
     def conversation(self) -> Conversation:
         if self._conversation is None:

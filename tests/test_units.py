@@ -72,7 +72,7 @@ class Pairing(unittest.TestCase):
     def test_setup_pairs_the_confirmed_sender(self):
         import io
         from unittest import mock
-        from lobsta import cli
+        from lobsta import setup
 
         class FakeTelegram:
             def __init__(self):
@@ -93,7 +93,7 @@ class Pairing(unittest.TestCase):
             answers = iter(["n", "y"])   # not Eve; yes, me
             with mock.patch("builtins.input", lambda prompt: next(answers)), \
                     mock.patch("sys.stdout", new_callable=io.StringIO):
-                self.assertTrue(cli.pair_now(tg, a, "mybot"))
+                self.assertTrue(setup.pair_now(tg, a, "mybot"))
             self.assertEqual(a.allowed(), {"42"})
             self.assertIsNone(a.code())
             offsets = [p["offset"] for m, p in tg.calls if m == "getUpdates"]
@@ -147,7 +147,7 @@ class Configuration(unittest.TestCase):
                 load(Path(d))
 
     def test_setup_writes_loadable_sections(self):
-        from lobsta.cli import model_section, toml_key
+        from lobsta.setup import model_section, toml_key
         self.assertEqual(toml_key("qwen4"), "qwen4")
         self.assertEqual(toml_key("llama3.1:8b"), '"llama3.1:8b"')
         with tempfile.TemporaryDirectory() as d:
@@ -159,13 +159,13 @@ class Configuration(unittest.TestCase):
             tomllib.loads(section)
 
     def test_model_name_is_short_and_unique(self):
-        from lobsta.cli import model_name
+        from lobsta.setup import model_name
         self.assertEqual(model_name("Qwen/Qwen3-30B-A3B", {}), "Qwen3-30B-A3B")
         self.assertEqual(model_name("llama3.1:8b", {"llama3-1"}), "llama3-1-2")
         self.assertEqual(model_name("llama3.1:8b", {"llama3-1", "llama3-1-2"}), "llama3-1-3")
 
     def test_server_facts(self):
-        from lobsta.cli import server_facts
+        from lobsta.setup import server_facts
         replies = {   # what each kind of server answers; anything else is a 404
             "llama": {"/props": {"default_generation_settings": {"n_ctx": 65536}, "modalities": {"vision": True}}},
             "vllm": {"/v1/models": {"data": [{"id": "other", "max_model_len": 1}, {"id": "m", "max_model_len": 32000}]}},
@@ -208,7 +208,7 @@ class Configuration(unittest.TestCase):
     def test_ask_secret_echoes_dots_and_handles_paste_and_backspace(self):
         import io, os, pty, threading
         from unittest import mock
-        from lobsta.cli import TOKEN, ask_secret
+        from lobsta.setup import TOKEN, ask_secret
         master, slave = pty.openpty()
         try:
             # once the prompt is up: a paste, a typo erased, a stray Escape
@@ -320,6 +320,29 @@ class SandboxContainer(unittest.TestCase):
 
 
 class Conversations(unittest.TestCase):
+    def test_a_crash_mid_save_loses_only_that_message(self):
+        with tempfile.TemporaryDirectory() as d:
+            conv = Chat(Path(d), 42).conversation()
+            conv.append({"role": "user", "content": "first"})
+            with conv.history_file.open("a") as f:
+                f.write('{"role": "assistant", "content": "half')   # the crash
+            again = Chat(Path(d), 42).conversation()
+            self.assertTrue(again.torn)
+            again.append({"role": "user", "content": "after"})
+            self.assertEqual([m["content"] for m in Chat(Path(d), 42).conversation().messages], ["first", "after"])
+
+    def test_files_are_replaced_whole_and_secrets_stay_private(self):
+        import os
+        import stat
+        from lobsta.store import write_atomic
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "allowed-users"
+            path.write_text("old\n")
+            write_atomic(path, "new\n", 0o600)
+            self.assertEqual(path.read_text(), "new\n")
+            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+            self.assertEqual([p.name for p in Path(d).iterdir()], ["allowed-users"])   # no temp file left
+
     def test_persist_and_new(self):
         with tempfile.TemporaryDirectory() as d:
             chat = Chat(Path(d), 42)
