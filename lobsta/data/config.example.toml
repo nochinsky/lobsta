@@ -1,0 +1,51 @@
+# lobsta configuration: <LOBSTA_HOME>/config.toml (default ~/.lobsta/config.toml).
+# `lobsta setup` writes one for you; this file documents every option.
+# Relative paths are relative to LOBSTA_HOME.
+
+[telegram]
+token_file = "telegram-token"          # the bot token from @BotFather; keep it private
+
+# ---- Models: one table each. The first is the default; /model NAME switches per chat. ----
+# Any OpenAI-compatible server works: llama.cpp, Ollama, LM Studio, vLLM, OpenRouter, OpenAI...
+[models.qwen4]
+base_url = "http://127.0.0.1:8080/v1"
+model = "qwen4-35b"                    # the id the server expects (see: lobsta doctor)
+api_key_file = "C:/path/to/key.txt"    # or api_key = "..." or api_key_env = "VARIABLE"; omit if none
+context = 262144                       # tokens; lobsta keeps history within ~60% of it
+vision = true                          # the model accepts images
+timeout = 900                          # seconds per request (includes loading a sleeping model)
+extra = { temperature = 0.7 }          # optional: extra request fields sent every time
+
+[models.qwen4.thinking]                # request fields for /think on and /think off
+on = { chat_template_kwargs = { enable_thinking = true } }    # Qwen-style templates
+off = { chat_template_kwargs = { enable_thinking = false } }
+# OpenAI-style reasoning models instead:
+# on = { reasoning_effort = "high" }
+# off = { reasoning_effort = "minimal" }
+
+# [models.gpt]
+# base_url = "https://api.openai.com/v1"
+# model = "gpt-5-mini"
+# api_key_env = "OPENAI_API_KEY"
+# context = 400000
+# vision = true
+
+# ---- Sandbox: python and bash tools in a Docker container per conversation ----
+[sandbox]
+enabled = true
+docker = "docker"                      # command prefix; Windows with Docker inside WSL: "wsl docker"
+image = "lobsta-sandbox:1"             # built by: lobsta sandbox build
+network = true                         # internet inside the sandbox (pip install, downloads)
+memory = "2g"
+cpus = 2
+timeout = 120                          # seconds per command
+idle_minutes = 15                      # remove idle containers (workspace files stay)
+
+# ---- Web search and page reading ----
+[search]
+provider = "exa"                       # Exa's free MCP endpoint (no key); "none" disables web tools
+# exa_api_key_file = "exa-key"         # optional: higher rate limits
+
+[agent]
+max_steps = 25                         # tool calls per message before it must answer
+default_thinking = true                # /think state for new chats

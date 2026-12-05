@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lobsta"
+version = "0.1.0"
+description = "A small self-hosted Telegram assistant for any OpenAI-compatible model: web search, and a Docker sandbox per conversation."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = []   # standard library only
+
+[project.scripts]
+lobsta = "lobsta.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["lobsta*"]
+
+[tool.setuptools.package-data]
+lobsta = ["data/*"]

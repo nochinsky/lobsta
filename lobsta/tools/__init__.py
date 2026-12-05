@@ -1,0 +1,70 @@
+"""Tools the model can call. Each tool: a JSON schema for the model, a run() that returns text,
+and a short status label shown in Telegram while it runs."""
+from __future__ import annotations
+
+import json
+import threading
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+MAX_RESULT = 12_000   # characters of tool output given back to the model
+
+
+@dataclass
+class Turn:
+    """What a tool may use while handling one message."""
+    chat_id: int
+    workspace: Path
+    sandbox_key: str
+    send_file: Callable[[Path, str], None] = lambda path, caption: None
+    cancelled: threading.Event = field(default_factory=threading.Event)
+    on_cancel: list[Callable[[], None]] = field(default_factory=list)
+
+
+@dataclass
+class Tool:
+    name: str
+    description: str
+    parameters: dict
+    run: Callable[[dict, Turn], str]
+    label: Callable[[dict], str] = lambda args: ""
+
+    def schema(self) -> dict:
+        return {"type": "function", "function": {
+            "name": self.name, "description": self.description, "parameters": self.parameters}}
+
+
+def clip(text: str, limit: int = MAX_RESULT) -> str:
+    """Keep the head and tail of long output."""
+    if len(text) <= limit:
+        return text
+    half = limit // 2
+    return f"{text[:half]}\n\n[... {len(text) - limit} characters omitted ...]\n\n{text[-half:]}"
+
+
+def call(tools: dict[str, Tool], name: str, raw_args: str, turn: Turn) -> str:
+    tool = tools.get(name)
+    if not tool:
+        return f"Error: unknown tool {name!r}. Available: {', '.join(tools)}"
+    try:
+        args = json.loads(raw_args or "{}")
+        if not isinstance(args, dict):
+            raise ValueError("arguments must be a JSON object")
+    except (json.JSONDecodeError, ValueError) as e:
+        return f"Error: invalid arguments for {name}: {e}"
+    try:
+        return clip(tool.run(args, turn))
+    except Exception as e:  # a tool failure is information for the model, not a crash
+        return f"Error: {type(e).__name__}: {e}"
+
+
+def build(config) -> dict[str, Tool]:
+    """The tools enabled by the configuration."""
+    from lobsta.tools import calc, sandbox, web
+    tools = [calc.TOOL]
+    if config.search != "none":
+        tools += web.tools(config)
+    if config.sandbox.enabled:
+        tools += sandbox.tools(config)
+    return {t.name: t for t in tools}
