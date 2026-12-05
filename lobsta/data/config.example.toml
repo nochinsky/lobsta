@@ -53,4 +53,4 @@ timeout = 120                          # seconds per python call
 idle_minutes = 15                      # remove idle containers (files stay)
 
 [agent]
-max_steps = 8                          # model calls per message before it must answer
+max_steps = 20                         # model calls per message before it must answer (research needs several)

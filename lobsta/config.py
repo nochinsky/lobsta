@@ -71,7 +71,7 @@ class Config:
     models: dict[str, Model]
     sandbox: Sandbox = field(default_factory=Sandbox)
     search: Search = field(default_factory=Search)
-    max_steps: int = 8
+    max_steps: int = 20
 
     @property
     def default_model(self) -> Model:
@@ -158,4 +158,4 @@ def load(home: Path = HOME) -> Config:
     if search.provider == "searxng" and not search.searxng_url:
         raise ConfigError("[search] provider searxng needs searxng_url")
     return Config(home=home, telegram_token=token, models=models, sandbox=sandbox, search=search,
-                  max_steps=int(raw.get("agent", {}).get("max_steps", 8)))
+                  max_steps=int(raw.get("agent", {}).get("max_steps", 20)))

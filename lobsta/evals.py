@@ -32,6 +32,8 @@ def judge(case: dict, available: set[str], used: list[str], answer: str, workspa
         return ["skipped: none of its tools are enabled"]
     elif not set(expected) & set(used):
         problems.append(f"expected {' or '.join(expected)}, used {', '.join(used) or 'nothing'}")
+    if len(used) < case.get("min_calls", 0):
+        problems.append(f"expected at least {case['min_calls']} tool calls, made {len(used)}")
     if case.get("answer") and not re.search(case["answer"], answer, re.I):
         problems.append(f"answer does not match /{case['answer']}/")
     for name in case.get("files", []):

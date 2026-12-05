@@ -7,6 +7,7 @@
 #   answer = "regex"            optional, case-insensitive, searched in the final answer
 #   files  = ["name"]           optional, files that must exist in /workspace afterwards
 #   sent   = true               optional, something must have been sent with send_file
+#   min_calls = 2               optional, at least this many tool calls (research)
 
 # --- conversation: no tools ---
 [[case]]
@@ -71,6 +72,14 @@ name = "search then compute"
 prompt = "Look up the current population and area of Greece and compute the population density per km²."
 tools = ["web_search", "fetch"]
 answer = "[0-9]"
+
+# --- research: several lookups, sources cited ---
+[[case]]
+name = "research"
+prompt = "I'm choosing between Lisbon and Athens for a week in March. Compare the typical March weather and hotel prices in both, with sources."
+tools = ["web_search", "fetch"]
+min_calls = 2
+answer = "https?://"
 
 # --- files and charts (sandbox) ---
 [[case]]

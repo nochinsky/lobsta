@@ -296,6 +296,21 @@ class Conversations(unittest.TestCase):
             w = agent.window(conv, Model(name="m", base_url="", model="m", context=32768))
             self.assertEqual(len(w), 40)
 
+    def test_long_research_turn_fits_the_context(self):
+        with tempfile.TemporaryDirectory() as d:
+            conv = Chat(Path(d), 1).conversation()
+            conv.append({"role": "user", "content": "research this"})
+            for i in range(20):   # 20 page reads of 6,000 characters: twice the budget
+                conv.append({"role": "assistant", "content": "", "tool_calls": [
+                    {"id": f"c{i}", "type": "function", "function": {"name": "fetch", "arguments": "{}"}}]})
+                conv.append({"role": "tool", "tool_call_id": f"c{i}", "content": f"page{i} " + "x" * 6000})
+            w = agent.window(conv, Model(name="m", base_url="", model="m", context=32768))
+            self.assertEqual(len(w), 41)
+            self.assertLess(sum(agent._size(m) for m in w), 32768 * 0.6 * 3)
+            self.assertIn("[... shortened ...]", w[2]["content"], "the oldest results are shortened")
+            self.assertGreater(len(w[-1]["content"]), 6000, "the newest result is kept whole")
+            self.assertEqual(len(conv.messages[2]["content"]), 6006, "the stored history is untouched")
+
     def test_interrupted_tool_calls_are_closed(self):
         msgs = [{"role": "user", "content": "a"},
                 {"role": "assistant", "content": "", "tool_calls": [{"id": "x", "function": {"name": "calc"}}]},
@@ -344,6 +359,9 @@ class Evals(unittest.TestCase):
         self.assertTrue(judge({"tools": ["python", "calc"]}, tools, [], "42", ws, []))
         self.assertTrue(judge({"tools": ["python"], "sent": True}, tools, ["python"], "done", ws, []))
         self.assertEqual(judge({"tools": ["calc"]}, tools, [], "x", ws, []), ["skipped: none of its tools are enabled"])
+        research = {"tools": ["web_search", "fetch"], "min_calls": 2}
+        self.assertTrue(judge(research, tools, ["web_search"], "x", ws, []))
+        self.assertEqual(judge(research, tools, ["web_search", "fetch"], "x", ws, []), [])
 
 
 if __name__ == "__main__":

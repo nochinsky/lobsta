@@ -112,7 +112,16 @@ def window(conv: Conversation, model: Model) -> list[dict]:
             break
         total -= sum(sizes[start:nxt])
         start = nxt
-    return out[start:]
+    out = out[start:]
+    # A long research turn (many searches and pages) can outgrow the budget on its own:
+    # shorten its oldest tool results first.
+    for m in out:
+        if total <= budget:
+            break
+        if m["role"] == "tool" and len(m.get("content", "")) > OLD_TOOL_RESULT:
+            total -= len(m["content"]) - OLD_TOOL_RESULT
+            m["content"] = m["content"][:OLD_TOOL_RESULT] + "\n[... shortened ...]"
+    return out
 
 
 def run(config: Config, model: Model, conv: Conversation, tools: dict, turn: toolbox.Turn, effort: str,
