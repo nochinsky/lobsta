@@ -44,6 +44,8 @@ answers based on pages you don't trust.
   model reads.
 - **Your model provider**, only if you use a cloud API. With a local server, conversations
   stay on your computer.
+- **PyPI** (pypi.org), once a day: lobsta asks for its latest version number, to tell you
+  about updates. Nothing about you or your conversations is sent.
 - Whatever code in the Python container downloads or sends.
 
 ## On your disk

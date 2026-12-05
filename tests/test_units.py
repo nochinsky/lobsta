@@ -296,6 +296,52 @@ sys.exit(1 if args[0] == "inspect" else 0)
 """
 
 
+class UpdateCheck(unittest.TestCase):
+    def test_asks_once_a_day_and_only_tells(self):
+        import time
+        from unittest import mock
+        from lobsta import update
+
+        class PyPI(BaseHTTPRequestHandler):
+            hits = 0
+            version = "99.0.0"
+
+            def do_GET(self):
+                PyPI.hits += 1
+                data = json.dumps({"info": {"version": PyPI.version}}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), PyPI)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with tempfile.TemporaryDirectory() as d, \
+                    mock.patch.object(update, "URL", f"http://127.0.0.1:{server.server_port}/pypi/lobsta/json"):
+                home = Path(d)
+                self.assertEqual(update.available(home, cached=True), "")   # nothing asked yet, no network
+                self.assertEqual(PyPI.hits, 0)
+                self.assertEqual(update.available(home), "99.0.0")
+                self.assertEqual(update.available(home), "99.0.0")          # from the cache
+                self.assertEqual(update.available(home, cached=True), "99.0.0")
+                self.assertEqual(PyPI.hits, 1)
+                (home / "update-check").write_text(f"{time.time() - 2 * update.DAY:.0f} 99.0.0\n")
+                PyPI.version = "0.0.1"                                        # older than this one
+                self.assertEqual(update.available(home), "")
+                self.assertEqual(PyPI.hits, 2)
+                server.shutdown()
+                (home / "update-check").write_text(f"{time.time() - 2 * update.DAY:.0f} 99.0.0\n")
+                self.assertEqual(update.available(home, timeout=0.5), "99.0.0")  # offline: the last answer
+                self.assertEqual(update._version("1.0.0rc1"), ())
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
 class SandboxContainer(unittest.TestCase):
     def test_podman_is_preferred_unless_configured(self):
         from unittest import mock

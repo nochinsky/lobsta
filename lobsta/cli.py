@@ -19,7 +19,7 @@ import sys
 import time
 from pathlib import Path
 
-from lobsta import __version__, config as cfgmod, setup
+from lobsta import __version__, config as cfgmod, setup, update
 from lobsta.config import HOME, ConfigError
 from lobsta.setup import BAD, OK, WARN, in_wsl, network_hint, probe, wsl_mirrored
 
@@ -97,6 +97,8 @@ def cmd_run(args) -> int:
               else f"  sandbox   {WARN} {problem} — using calc instead of python")
     if code := Access(home).ensure_code():
         print(f"  pairing   send  /pair {code}  to @{bot_name} in Telegram")
+    if newer := update.available(home, timeout=2):
+        print(f"  update    {WARN} lobsta {newer} is out: stop lobsta, run  {update.COMMAND}, start it again")
     print("Ready. Messages show up below; Ctrl+C stops.\n")
 
     setup_logging(config.secrets())
@@ -166,6 +168,9 @@ def cmd_doctor(args) -> int:
     if config.sandbox.enabled:
         problem = sandbox.get(config.sandbox).check()
         line(not problem, "sandbox", problem or f"{config.sandbox.image} ready ({sandbox.get(config.sandbox).runtime})")
+    newer = update.available(args.home)
+    line(None if newer else True, "version", f"lobsta {newer} is out: {update.COMMAND}" if newer
+         else f"{__version__} (newest)" if update.latest(args.home) else f"{__version__} (couldn't check for updates)")
     print("\nAll good." if not problems else f"\n{problems} problem(s).")
     return 1 if problems else 0
 

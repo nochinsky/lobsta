@@ -18,6 +18,9 @@ minor versions may change the config format (old formats keep loading where poss
   characters in one message (was 4,096). Needs an up-to-date Telegram app; if Telegram refuses
   one, the answer is sent the old way.
 
+- **Update check:** once a day lobsta asks PyPI for the latest version and, if it's newer,
+  says so when it starts, in `lobsta doctor` and in `/status`. It never updates itself.
+
 ### Changed
 - **Podman first:** the sandbox runs with Podman when it is installed (rootless, no daemon),
   otherwise Docker. `sandbox.docker` in `config.toml` still picks one explicitly. Setup,

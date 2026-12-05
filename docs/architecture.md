@@ -5,6 +5,7 @@
 | File | Job |
 |---|---|
 | `lobsta/cli.py` | `lobsta` (run in the foreground, banner), `doctor`, `eval`, `config`, `sandbox` |
+| `lobsta/update.py` | Daily check of PyPI for a newer version (cached in `update-check`); only tells |
 | `lobsta/setup.py` | `lobsta setup`: token and pairing, model (facts asked from the server), sandbox; environment checks |
 | `lobsta/bot.py` | Telegram long-poll loop, pairing gate, commands and buttons, one worker thread per chat |
 | `lobsta/agent.py` | System prompt; the loop model → tool calls → results → model …; compaction and history window; uploads |

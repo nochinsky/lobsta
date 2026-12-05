@@ -12,7 +12,7 @@ import re
 import threading
 import time
 
-from lobsta import __version__, agent, llm, tools as toolbox
+from lobsta import __version__, agent, llm, tools as toolbox, update as release
 from lobsta.access import Access
 from lobsta.config import Config
 from lobsta.store import Chat
@@ -333,6 +333,8 @@ class Bot:
             f"Conversation: {title} · {len(conv.messages)} messages · {files} files",
             f"Tools: {', '.join(self.tools)}",
             "Working on a reply." if w.busy else "Idle.",
+            *([f"Update: lobsta {newer} is out. On your computer: stop lobsta, run `{release.COMMAND}`, start it again."]
+              if (newer := release.available(self.config.home, cached=True)) else []),
         ])
 
     def callback(self, cb: dict, w: Worker):
@@ -396,8 +398,16 @@ class Bot:
             except Exception:
                 log.exception("sandbox cleanup failed")
 
+    def check_for_updates(self):
+        """Once a day, for /status and the log (lobsta can run for weeks)."""
+        while True:
+            if newer := release.available(self.config.home):
+                log.info("lobsta %s is out: stop lobsta, run  %s, start it again", newer, release.COMMAND)
+            time.sleep(release.DAY)
+
     def run(self):
         self.tg.quiet("setMyCommands", commands=[{"command": c, "description": d} for c, d in COMMANDS])
+        threading.Thread(target=self.check_for_updates, daemon=True).start()
         if "python" in self.tools:
             threading.Thread(target=self.janitor, daemon=True).start()
         offset, backoff = 0, 1

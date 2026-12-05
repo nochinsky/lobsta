@@ -65,6 +65,9 @@ cites them.
 
 ## Update
 
+lobsta checks for a new version once a day and says so when it starts, in `lobsta doctor`
+and in `/status`. It never updates itself; to update:
+
 ```sh
 pipx upgrade lobsta
 ```
