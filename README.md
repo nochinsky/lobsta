@@ -22,10 +22,14 @@ model, searches the web, reads pages, and runs Python for exact calculations, fi
 ## Install
 
 ```sh
-pipx install lobsta
+curl -fsSL https://raw.githubusercontent.com/nochinsky/lobsta/main/install.sh | sh
 ```
 
-Then run `lobsta`. The first time, it walks you through setup:
+It installs what's missing (Python 3.11+, pipx and Podman, with `sudo`), then lobsta, then
+starts setup. Read it first if you like: the same URL without `| sh`. By hand, the same is
+`sudo apt install pipx podman`, then `pipx install lobsta`, then `lobsta`.
+
+Setup walks you through:
 
 1. **Telegram.** Create a bot with [@BotFather](https://t.me/BotFather) (command `/newbot`) and
    paste its token. Then press Start in the bot's chat: lobsta asks whether that's you, and from
@@ -79,12 +83,13 @@ the [changelog](https://github.com/nochinsky/lobsta/blob/main/CHANGELOG.md).
 ## Uninstall
 
 ```sh
-lobsta sandbox clean            # remove the sandbox containers
-docker rmi lobsta-sandbox:1     # remove the sandbox image (~1 GB)
-pipx uninstall lobsta
+curl -fsSL https://raw.githubusercontent.com/nochinsky/lobsta/main/uninstall.sh | sh
 ```
 
-Settings and conversations stay in `~/.lobsta`; delete that folder to remove them too.
+It removes lobsta, its sandbox containers and image (from Podman and Docker), then asks before
+deleting `~/.lobsta` (settings, bot token, paired accounts, conversations). Podman, Docker and
+pipx stay installed. The Telegram bot itself stays too: delete it with `/deletebot` to
+@BotFather.
 
 ## Documentation
 

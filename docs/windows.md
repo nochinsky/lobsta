@@ -7,12 +7,11 @@ uses the GPU:
 Windows: model server (127.0.0.1:8080)  ◄──  WSL2: lobsta and Podman
 ```
 
-## 1. Install WSL, Python and Podman
+## 1. Install WSL
 
-1. In PowerShell: `wsl --install -d Ubuntu`. Ubuntu comes with Python.
-2. In Ubuntu: `sudo apt install pipx podman && pipx ensurepath`. (Docker Engine or Docker
-   Desktop work too; lobsta uses Podman when both are installed.)
-3. In PowerShell: `wsl --shutdown`, then open Ubuntu again.
+In PowerShell: `wsl --install -d Ubuntu`, then open Ubuntu. Ubuntu comes with Python; the
+installer in the [README](../README.md#install) adds pipx and Podman. (Docker Engine or Docker
+Desktop work too; lobsta uses Podman when both are installed.)
 
 ## 2. Let WSL reach the model server
 
