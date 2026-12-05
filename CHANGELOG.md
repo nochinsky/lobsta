@@ -3,6 +3,27 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); before 1.0,
 minor versions may change the config format (old formats keep loading where possible).
 
+## Unreleased
+
+### Added
+- Deeper research: up to 20 steps per message (was 8; research questions could hit the limit),
+  and a `research` eval case (`min_calls`). A long research turn no longer overflows the
+  context: its oldest page reads are shortened first. (A prompt line asking for more searches
+  was measured and left out: the model already searches several times, and the line made it
+  drop citations.)
+- `lobsta setup` also finds SGLang servers (port 30000).
+
+### Fixed
+- Sending a photo no longer drops the earlier conversation from the model's context, and
+  non-English conversations are no longer trimmed far too early.
+- The Python sandbox runs as your user with no extra privileges: files it makes are yours, not
+  root's.
+- `fetch` reads public web pages only, not services on your computer or local network.
+
+### Changed
+- Documentation rewritten: a short README, and pages for models, configuration, Windows and
+  privacy (`docs/wsl.md` is now `docs/windows.md`, `docs/security.md` is `docs/privacy.md`).
+
 ## 0.2.0 — 2026-12-05
 
 ### Changed

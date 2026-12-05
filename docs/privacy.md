@@ -1,55 +1,52 @@
-# Security and privacy
+# Privacy and security
 
 ## Who can use the bot
 
-- Only Telegram user IDs in `~/.lobsta/allowed-users`, and only in private chats. Groups are
-  ignored; strangers get no reply (their attempts are logged).
-- The first account pairs with a one-time 8-character code that exists only while nobody is
-  paired (`lobsta status` shows it). Five wrong attempts replace the code. `/pair new` from a
-  paired account creates a code for another account.
-- **Your Telegram account is the key.** Use Telegram two-step verification.
-- The bot token lets someone impersonate the bot (send messages as it, read new messages sent
-  to it) but not use your tools: every message is checked against the allowed IDs. Keep
-  `telegram-token` private; revoke it with @BotFather (`/revoke`) if it leaks.
+- Only paired Telegram accounts, and only in private chats. Groups are ignored; other people
+  get no reply.
+- The first account pairs with a one-time 8-character code, shown when lobsta starts and by
+  `lobsta doctor`. Five wrong attempts replace the code. To add another account, send
+  `/pair new` from a paired one.
+- **Your Telegram account is the key.** Turn on Telegram's two-step verification.
+- Keep `telegram-token` private. Someone with it can pretend to be the bot, but not use your
+  model or tools. If it leaks, revoke it with @BotFather (`/revoke`).
 
-## What the model can do
+## What the model can reach
 
 | Tool | Reach |
 |---|---|
-| `web_search`, `fetch` | Requests to the search provider (Exa by default, Brave or your SearXNG), and direct downloads of pages when the provider doesn't read them |
-| `python` | Inside the conversation's container only |
-| `calc` (no sandbox) | Pure arithmetic, evaluated without code execution |
-| `send_file` | Files in that conversation's workspace, to the same chat |
+| Web search, page reading | The search provider, and public web pages. Not your computer or local network |
+| Python | Its own container, which sees only that conversation's files, plus the internet |
+| Sending files | Files from that conversation, to the same chat |
 
-The sandbox container:
-- sees only `chats/<chat>/<conversation>/workspace` (bind mount) — not your home folder, other
-  conversations, or lobsta's config;
-- runs with `--memory`, `--cpus`, `--pids-limit 512`, `--security-opt no-new-privileges`,
-  `--init`, and per-command timeouts;
-- has internet access, on purpose: models need it to `pip install` and download data. Code
-  the model writes can therefore reach the internet (but not your files outside the workspace);
-- is root *inside* the container (needed for package installs). Docker isolation is good but not
-  a VM: don't give the sandbox secrets, and keep Docker updated.
+The Python container:
 
-Prompt injection: web pages the model reads can contain instructions. The blast radius is the
-conversation's sandbox and workspace, plus whatever the model then tells you — treat answers
-based on web content accordingly.
+- sees only the conversation's folder, not your home folder, other conversations or lobsta's
+  settings;
+- runs as your user, without extra privileges, with memory, CPU, process and time limits;
+- has internet access, on purpose, so it can install packages and download data.
 
-## What leaves your machine
+Docker isolation is strong but is not a virtual machine: keep Docker updated.
 
-- **Telegram** sees all messages and files exchanged with the bot (bot chats are not end-to-end
-  encrypted).
-- **The search provider** (Exa by default) sees search queries and, with Exa, the URLs the model reads.
-- **Your model provider**, if `base_url` is a cloud API, sees the conversations sent to it.
-  With a local server, nothing does.
-- Whatever the sandboxed code downloads or sends.
+Web pages can contain instructions aimed at the model (prompt injection). The worst they can do
+is affect that conversation's container and files, and what the model tells you. Be careful with
+answers based on pages you don't trust.
 
-## On disk
+## What leaves your computer
 
-`~/.lobsta` holds the token, paired IDs, API keys (in `config.toml` if you pasted them during
-setup), conversations and uploaded files in plain text. Setup makes the folder `700` and the
-secret files `600`; protect it like your home folder. The terminal log redacts the token and API
-keys and shows first names, tools and timings — never message text.
+- **Telegram** carries every message and file exchanged with the bot. Bot chats are not
+  end-to-end encrypted.
+- **The search provider** (Exa by default) sees search queries and, with Exa, the pages the
+  model reads.
+- **Your model provider**, only if you use a cloud API. With a local server, conversations
+  stay on your computer.
+- Whatever code in the Python container downloads or sends.
+
+## On your disk
+
+`~/.lobsta` holds the bot token, paired accounts, API keys, conversations and files, as plain
+files. Setup makes the folder and secret files readable only by you. The terminal log never shows
+message text, and it hides the token and API keys.
 
 ## Reporting a vulnerability
 

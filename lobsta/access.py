@@ -1,7 +1,7 @@
 """Who may use the bot: Telegram user IDs in <home>/allowed-users, added by pairing.
 
-While nobody is allowed, a one-time code is kept in <home>/pairing-code (shown by
-`lobsta status` and in the log). Sending "/pair CODE" from Telegram adds that account and
+While nobody is allowed, a one-time code is kept in <home>/pairing-code (shown when lobsta
+starts and by `lobsta doctor`). Sending "/pair CODE" from Telegram adds that account and
 deletes the code. A paired user can create a new code with "/pair new". Five wrong attempts
 replace the code.
 """

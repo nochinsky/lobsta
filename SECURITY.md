@@ -8,4 +8,4 @@ the repository's **Security** tab → **Report a vulnerability**. Include what a
 how to reproduce it, and the lobsta version (`lobsta --version`). You'll get an answer within a
 week.
 
-Supported: the latest release. How lobsta is meant to be safe: [docs/security.md](docs/security.md).
+Supported: the latest release. How lobsta is meant to be safe: [docs/privacy.md](docs/privacy.md).

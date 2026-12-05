@@ -280,9 +280,9 @@ EFFORT_PRESETS = {
 EFFORT_CHOICES = [
     ("none", "none — the model doesn't reason, or you don't want to switch it"),
     ("openai", "low / medium / high — OpenAI, OpenRouter, Ollama, LM Studio (reasoning_effort)"),
-    ("on-off", "off / on — Qwen-style models on llama.cpp or vLLM (enable_thinking)"),
+    ("on-off", "off / on — Qwen-style models on llama.cpp, vLLM or SGLang (enable_thinking)"),
 ]
-SERVERS = [(8080, "llama.cpp"), (11434, "Ollama"), (1234, "LM Studio"), (8000, "vLLM")]
+SERVERS = [(8080, "llama.cpp"), (11434, "Ollama"), (1234, "LM Studio"), (8000, "vLLM"), (30000, "SGLang")]
 
 
 ACCEPT_DEFAULTS = False   # setup --yes: answer every question with its default (scripts, CI)
@@ -508,7 +508,7 @@ def cmd_setup(args) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     if os.name == "nt":
-        print("lobsta runs on Linux and macOS. On Windows, use it inside WSL2 (see docs/wsl.md).", file=sys.stderr)
+        print("lobsta runs on Linux. On Windows, run it inside WSL2: see docs/windows.md.", file=sys.stderr)
         return 1
     parser = argparse.ArgumentParser(prog="lobsta", description="🦞 Your own AI assistant on Telegram, with any "
                                      "OpenAI-compatible model. Run without a command to start it.")

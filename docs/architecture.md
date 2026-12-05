@@ -37,9 +37,11 @@ sent to it, with a clear reply, until it is up. Keep it running with `tmux`/`scr
 4. `agent.run` sends the system prompt, `window(conversation)`, the tool schemas and the effort
    level's request fields. `window` resolves the current turn's images to data URLs (vision
    models only), shortens old tool output, drops old reasoning, closes tool calls left
-   unanswered by a `/stop`, and trims from the oldest turn to fit ~60% of the context.
+   unanswered by a `/stop`, and trims from the oldest turn to fit ~60% of the context (text
+   counted as written, an image at a fixed ~1,000 tokens). If the current turn alone is too
+   long (a research turn with many pages), its oldest tool results are shortened.
 5. Each tool call runs, its output (clipped to 6,000 characters) is appended as a `tool`
-   message, and the model is called again — until it answers in plain text or `max_steps` (8)
+   message, and the model is called again — until it answers in plain text or `max_steps` (20)
    is reached, when it is asked to summarize. An identical call repeated in the same turn is
    not re-run; the model is told to use the earlier result.
 6. A status line ("🔎 …", "🐍 …") is edited as tools run and deleted before the answer.
@@ -57,7 +59,8 @@ tuned so small local models work:
   arithmetic, two runs each): tool rules first passed 9/10, tool rules last 7/10.
   `~/.lobsta/system.md` replaces it for people who want their own.
 - **Small tool output** and **shortened old results** keep the context on the conversation.
-- **Bounded turns:** 8 steps, duplicate-call guard, `/stop`, per-call timeouts.
+- **Bounded turns:** 20 steps (room for research: several searches and pages), duplicate-call
+  guard, `/stop`, per-call timeouts.
 - **Measured, not guessed:** `lobsta eval` per model and effort level.
 
 ## Reasoning effort
@@ -83,6 +86,8 @@ non-empty conversations (title = first message) as buttons; switching only chang
 
 One container per conversation (`lobsta-<chat>-<conversation>`), started on the first python
 call from `lobsta-sandbox:1` with the workspace bind-mounted at `/workspace`, with internet.
+It runs as the host user (so files it writes stay yours; rootless Docker and Podman map users
+themselves) with all capabilities dropped and `HOME=/tmp` (pip falls back to a user install).
 Code runs via `docker exec … timeout -k 5 <n> python -`; `/stop` kills it. Containers idle for
 `idle_minutes`, or of a conversation you leave, are removed; files stay. Each call is a fresh
 process (state lives in files). Setup pulls the published image
@@ -93,7 +98,8 @@ process (state lives in files). Setup pulls the published image
 `web_search` uses Exa's free MCP endpoint by default (no key; an API key raises limits), or the
 Brave Search API, or your own SearXNG. With Exa, `fetch` reads pages through Exa (handles
 JavaScript pages and PDFs; sites see Exa, not you); otherwise, and when Exa can't read a page,
-it downloads the page directly.
+it downloads the page directly, from public addresses only (also after redirects): a page the
+model read must not steer it to services on this machine or the local network.
 
 ## Design decisions
 
