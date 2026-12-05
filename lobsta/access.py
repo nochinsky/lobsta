@@ -58,9 +58,13 @@ class Access:
             if self.failures >= 5:
                 self.new_code()
             return "wrong"
+        self.add(uid)
+        return "paired"
+
+    def add(self, user_id: int | str):
+        """Allow this account (pairing by code, or confirmed during setup) and drop the code."""
         existing = self.allowed_file.read_text(encoding="utf-8") if self.allowed_file.exists() else \
-            "# Telegram user IDs allowed to use the bot, one per line (added by /pair).\n"
-        self.allowed_file.write_text(existing.rstrip("\n") + f"\n{uid}\n", encoding="utf-8")
+            "# Telegram user IDs allowed to use the bot, one per line (added by pairing).\n"
+        self.allowed_file.write_text(existing.rstrip("\n") + f"\n{user_id}\n", encoding="utf-8")
         self.code_file.unlink(missing_ok=True)
         self.failures = 0
-        return "paired"

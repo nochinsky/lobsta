@@ -3,6 +3,19 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); before 1.0,
 minor versions may change the config format (old formats keep loading where possible).
 
+## Unreleased
+
+### Changed
+- **Simpler `lobsta setup`:** three steps, and fewer questions.
+  - Telegram: after the token, press Start in the bot's chat and confirm it's you. That pairs
+    your account; no code to copy (the code still works if you skip this).
+  - Model: pick a server from a numbered list (or "another address"). The context length and
+    whether the model reads images are read from the server (llama.cpp, vLLM, SGLang, LM Studio,
+    Ollama) and asked only when it doesn't say. The model's name in Telegram comes from its id
+    (unique; rename it with `lobsta config`). One model per run: `lobsta setup` → add a model.
+  - Web search is no longer asked: Exa, free and keyless. Brave or SearXNG: `lobsta config`.
+  - The sandbox image is downloaded last, after the settings are saved; Ctrl+C skips it.
+
 ## 0.3.1 — 2026-12-05
 
 ### Fixed

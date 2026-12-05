@@ -4,8 +4,10 @@
 
 - Only paired Telegram accounts, and only in private chats. Groups are ignored; other people
   get no reply.
-- The first account pairs with a one-time 8-character code, shown when lobsta starts and by
-  `lobsta doctor`. Five wrong attempts replace the code. To add another account, send
+- The first account pairs during `lobsta setup`: you press Start in the bot's chat, setup
+  shows the name of the account that wrote, and you confirm it's yours. If you skip that, a
+  one-time 8-character code is shown when lobsta starts and by `lobsta doctor`: send
+  `/pair CODE` to the bot. Five wrong attempts replace the code. To add another account, send
   `/pair new` from a paired one.
 - **Your Telegram account is the key.** Turn on Telegram's two-step verification.
 - Keep `telegram-token` private. Someone with it can pretend to be the bot, but not use your

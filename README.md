@@ -26,14 +26,15 @@ pipx install lobsta
 
 Then run `lobsta`. The first time, it walks you through setup:
 
-1. **Telegram bot.** Create one with [@BotFather](https://t.me/BotFather) (command `/newbot`) and
-   paste its token.
-2. **Model.** lobsta finds the model servers running on your computer, or you type the address
-   of one ([details](https://github.com/nochinsky/lobsta/blob/main/docs/models.md)).
-3. **Web search** and the **Python sandbox**: the defaults work without accounts or keys.
+1. **Telegram.** Create a bot with [@BotFather](https://t.me/BotFather) (command `/newbot`) and
+   paste its token. Then press Start in the bot's chat: lobsta asks whether that's you, and from
+   then on only your account can use the bot.
+2. **Model.** Pick one of the model servers running on your computer, or type the address of one
+   ([details](https://github.com/nochinsky/lobsta/blob/main/docs/models.md)). lobsta asks the
+   server for the context length and whether the model reads images.
+3. **Python sandbox.** lobsta downloads it (~1 GB, once) if Docker is installed.
 
-When lobsta starts, it shows a pairing code: send `/pair CODE` to your bot to connect your
-Telegram account.
+Web search works without an account or key (Exa); `lobsta config` changes it.
 
 lobsta runs while its terminal window is open. To keep it running after closing the window,
 start it in `tmux`.

@@ -71,10 +71,14 @@ OpenAI, OpenRouter and other OpenAI-compatible providers work too: you need thei
 With the server running, run `lobsta setup` and choose **add a model** (the first `lobsta` run
 does this for you). It:
 
-- finds servers on this computer at their usual addresses, or asks for the address;
+- lists the servers it finds on this computer at their usual addresses, or asks for the address
+  (a cloud API, or a server elsewhere);
 - asks for an API key if the server needs one;
-- lists the server's models for you to choose, and asks for the context length and whether the
-  model can read images.
+- lists the server's models for you to choose;
+- asks the server for the context length and whether the model reads images (llama.cpp, vLLM,
+  SGLang, LM Studio with the model loaded, Ollama), and asks you only what the server doesn't say.
+  Check the line it prints: Ollama, for instance, only reports a context length set with
+  `num_ctx`.
 
 | Server | Usual address |
 |---|---|

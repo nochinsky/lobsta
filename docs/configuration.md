@@ -6,7 +6,7 @@ Everything lobsta keeps is in one folder, `~/.lobsta` (set `LOBSTA_HOME` to use 
 |---|---|
 | `config.toml` | Settings: models, search, sandbox |
 | `telegram-token` | The bot token. Private |
-| `allowed-users` | Telegram accounts allowed to use the bot (written by `/pair`) |
+| `allowed-users` | Telegram accounts allowed to use the bot (written by pairing) |
 | `system.md` | Optional: your own system prompt, replacing the built-in one |
 | `chats/` | Conversations, one folder each, with the files sent and made in them |
 

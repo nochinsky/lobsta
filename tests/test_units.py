@@ -69,6 +69,38 @@ class Pairing(unittest.TestCase):
                 a.pair(3, "XXXXXXXX")
             self.assertNotEqual(a.code(), fresh)
 
+    def test_setup_pairs_the_confirmed_sender(self):
+        import io
+        from unittest import mock
+        from lobsta import cli
+
+        class FakeTelegram:
+            def __init__(self):
+                self.calls = []
+                self.batches = [[{"update_id": 5, "message": {"chat": {"id": -9, "type": "group"}, "from": {"id": 8}}},
+                                 {"update_id": 6, "message": {"chat": {"id": 7, "type": "private"},
+                                                              "from": {"id": 7, "first_name": "Eve"}}}],
+                                [{"update_id": 9, "message": {"chat": {"id": 42, "type": "private"},
+                                                              "from": {"id": 42, "first_name": "Me", "username": "me"}}}]]
+
+            def call(self, method, _timeout=30, **params):
+                self.calls.append((method, params))
+                return self.batches.pop(0) if method == "getUpdates" and params.get("timeout") else True
+
+        with tempfile.TemporaryDirectory() as d:
+            a, tg = Access(Path(d)), FakeTelegram()
+            a.ensure_code()
+            answers = iter(["n", "y"])   # not Eve; yes, me
+            with mock.patch("builtins.input", lambda prompt: next(answers)), \
+                    mock.patch("sys.stdout", new_callable=io.StringIO):
+                self.assertTrue(cli.pair_now(tg, a, "mybot"))
+            self.assertEqual(a.allowed(), {"42"})
+            self.assertIsNone(a.code())
+            offsets = [p["offset"] for m, p in tg.calls if m == "getUpdates"]
+            self.assertEqual(offsets, [0, 7, 10])   # the last call marks the pairing message read
+            self.assertEqual(tg.calls[-1][0], "sendMessage")
+            self.assertEqual(tg.calls[-1][1]["chat_id"], 42)
+
 
 class Configuration(unittest.TestCase):
     def test_load(self):
@@ -125,6 +157,52 @@ class Configuration(unittest.TestCase):
             self.assertEqual((m.name, m.model, m.api_key, m.context, m.vision), ("llama3.1:8b", "llama3.1:8b", 'k"ey', 8192, True))
             self.assertEqual(m.extra, {})
             tomllib.loads(section)
+
+    def test_model_name_is_short_and_unique(self):
+        from lobsta.cli import model_name
+        self.assertEqual(model_name("Qwen/Qwen3-30B-A3B", {}), "Qwen3-30B-A3B")
+        self.assertEqual(model_name("llama3.1:8b", {"llama3-1"}), "llama3-1-2")
+        self.assertEqual(model_name("llama3.1:8b", {"llama3-1", "llama3-1-2"}), "llama3-1-3")
+
+    def test_server_facts(self):
+        from lobsta.cli import server_facts
+        replies = {   # what each kind of server answers; anything else is a 404
+            "llama": {"/props": {"default_generation_settings": {"n_ctx": 65536}, "modalities": {"vision": True}}},
+            "vllm": {"/v1/models": {"data": [{"id": "other", "max_model_len": 1}, {"id": "m", "max_model_len": 32000}]}},
+            "lmstudio": {"/api/v0/models/org%2Fm": {"type": "vlm", "loaded_context_length": 16384}},
+            "ollama": {"/api/show": {"capabilities": ["completion", "vision"], "parameters": "num_ctx 8192\ntemperature 1"}},
+        }
+
+        class Server(BaseHTTPRequestHandler):
+            def reply(self):
+                kind, _, path = self.path[1:].partition("/")
+                body = replies.get(kind, {}).get("/" + path)
+                if body is None:
+                    self.send_error(404)
+                    return
+                data = json.dumps(body).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            do_GET = do_POST = reply
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Server)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{server.server_port}"
+        try:
+            self.assertEqual(server_facts(f"{base}/llama/v1", "m"), (65536, True))
+            self.assertEqual(server_facts(f"{base}/vllm/v1/", "m"), (32000, None))
+            self.assertEqual(server_facts(f"{base}/lmstudio/v1", "org/m"), (16384, True))
+            self.assertEqual(server_facts(f"{base}/ollama/v1", "m"), (8192, True))
+            self.assertEqual(server_facts(f"{base}/unknown/v1", "m"), (None, None))
+        finally:
+            server.shutdown()
+            server.server_close()
 
 
     def test_ask_secret_echoes_dots_and_handles_paste_and_backspace(self):
