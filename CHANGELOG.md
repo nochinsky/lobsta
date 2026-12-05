@@ -3,9 +3,11 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); before 1.0,
 minor versions may change the config format (old formats keep loading where possible).
 
-## Unreleased
+## 0.3.0 — 2026-12-05
 
 ### Added
+- **On PyPI:** install with `pipx install lobsta`, update with `pipx upgrade lobsta`. The
+  sandbox image is published too, so setup downloads it instead of building it.
 - Deeper research: up to 20 steps per message (was 8; research questions could hit the limit),
   and a `research` eval case (`min_calls`). A long research turn no longer overflows the
   context: its oldest page reads are shortened first. (A prompt line asking for more searches
@@ -32,8 +34,10 @@ minor versions may change the config format (old formats keep loading where poss
   Old configs still load: the default effort level's fields are sent every time, as before.
 - `lobsta eval` is described as what it is, a quick check that a model works with lobsta;
   `--effort` is gone.
-- Documentation rewritten: a short README, and pages for models, configuration, Windows and
-  privacy (`docs/wsl.md` is now `docs/windows.md`, `docs/security.md` is `docs/privacy.md`).
+- Documentation rewritten: a short README with install, update and uninstall, and pages for
+  models (how to start each server and connect it, also from another computer), configuration,
+  Windows and privacy (`docs/wsl.md` is now `docs/windows.md`, `docs/security.md` is
+  `docs/privacy.md`).
 
 ## 0.2.0 — 2026-12-05
 

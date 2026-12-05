@@ -13,26 +13,30 @@ model, searches the web, reads pages, and runs Python for exact calculations, fi
 
 ## Requirements
 
-- Linux, or Windows with WSL2 ([guide](docs/windows.md))
-- Python 3.11 or newer
-- A model server ([supported servers](docs/models.md))
+- Linux, or Windows with WSL2 ([guide](https://github.com/nochinsky/lobsta/blob/main/docs/windows.md))
+- Python 3.11 or newer, and [pipx](https://pipx.pypa.io) (Ubuntu: `sudo apt install pipx && pipx ensurepath`)
+- A model server ([how to start and connect one](https://github.com/nochinsky/lobsta/blob/main/docs/models.md))
 - Docker, to run Python (optional: without it, lobsta uses a simple calculator)
 
 ## Install
 
 ```sh
-pipx install git+https://github.com/nochinsky/lobsta
-lobsta setup
-lobsta
+pipx install lobsta
 ```
 
-`lobsta setup` asks for a Telegram bot token (create a bot with [@BotFather](https://t.me/BotFather),
-command `/newbot`), finds the model servers running on your computer, and prepares the Python
-sandbox. When lobsta starts, it shows a pairing code: send `/pair CODE` to your bot to connect
-your Telegram account.
+Then run `lobsta`. The first time, it walks you through setup:
 
-lobsta runs while its terminal is open. To close the terminal and keep it running, start it in
-`tmux`.
+1. **Telegram bot.** Create one with [@BotFather](https://t.me/BotFather) (command `/newbot`) and
+   paste its token.
+2. **Model.** lobsta finds the model servers running on your computer, or you type the address
+   of one ([details](https://github.com/nochinsky/lobsta/blob/main/docs/models.md)).
+3. **Web search** and the **Python sandbox**: the defaults work without accounts or keys.
+
+When lobsta starts, it shows a pairing code: send `/pair CODE` to your bot to connect your
+Telegram account.
+
+lobsta runs while its terminal window is open. To keep it running after closing the window,
+start it in `tmux`.
 
 ## Use
 
@@ -56,14 +60,35 @@ cites them.
 | `lobsta eval` | Check that a model works with lobsta |
 | `lobsta config` | Edit the settings |
 
+## Update
+
+```sh
+pipx upgrade lobsta
+```
+
+Then stop lobsta (Ctrl+C) and start it again. Your settings and conversations are kept. If
+lobsta then says the sandbox image is missing, run `lobsta sandbox build`. What changed is in
+the [changelog](https://github.com/nochinsky/lobsta/blob/main/CHANGELOG.md).
+
+## Uninstall
+
+```sh
+lobsta sandbox clean            # remove the sandbox containers
+docker rmi lobsta-sandbox:1     # remove the sandbox image (~1 GB)
+pipx uninstall lobsta
+```
+
+Settings and conversations stay in `~/.lobsta`; delete that folder to remove them too.
+
 ## Documentation
 
-- [Models and servers](docs/models.md): adding models, server settings, checking a model
-- [Configuration](docs/configuration.md): every setting
-- [Windows (WSL2)](docs/windows.md)
-- [Privacy and security](docs/privacy.md)
-- [How it works](docs/architecture.md), for developers
-- [Changelog](CHANGELOG.md)
+- [Models and servers](https://github.com/nochinsky/lobsta/blob/main/docs/models.md): start a
+  server, connect it, check it
+- [Configuration](https://github.com/nochinsky/lobsta/blob/main/docs/configuration.md): every setting
+- [Windows (WSL2)](https://github.com/nochinsky/lobsta/blob/main/docs/windows.md)
+- [Privacy and security](https://github.com/nochinsky/lobsta/blob/main/docs/privacy.md)
+- [How it works](https://github.com/nochinsky/lobsta/blob/main/docs/architecture.md), for developers
+- [Changelog](https://github.com/nochinsky/lobsta/blob/main/CHANGELOG.md)
 
 ## License
 

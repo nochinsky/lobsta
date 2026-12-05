@@ -17,6 +17,8 @@ Windows: model server (127.0.0.1:8080)  ◄──  WSL2: lobsta and Docker
 
 ## 2. Let WSL reach the model server
 
+Start your model server on Windows as usual ([Models and servers](models.md#1-start-a-server)).
+
 By default, `127.0.0.1` inside WSL is not Windows' `127.0.0.1`. The simplest fix is mirrored
 networking. Create or edit `%UserProfile%\.wslconfig`:
 
@@ -26,7 +28,7 @@ networkingMode=mirrored
 ```
 
 Then run `wsl --shutdown` in PowerShell and open Ubuntu again. Check it from Ubuntu:
-`curl http://127.0.0.1:8080/v1/models` should list your models.
+`curl http://127.0.0.1:8080/v1/models` should list your models (use your server's port).
 
 Without mirrored networking, start the server on all addresses (llama.cpp: `--host 0.0.0.0`) and
 use the address shown by `ip route show default` in Ubuntu. `lobsta setup` finds servers there
@@ -38,5 +40,10 @@ In Ubuntu, follow the [README](../README.md#install). Keep `~/.lobsta` in Ubuntu
 Windows drive. Windows files are under `/mnt/c/…` if you need them, for example
 `api_key_file = "/mnt/c/Users/you/key.txt"`.
 
-lobsta runs while its terminal is open, and an open terminal also keeps WSL running. To close
-the window and keep lobsta running, use `tmux`.
+## Keep it running
+
+- lobsta runs while its Ubuntu window is open, and the open window also keeps WSL running.
+  Minimize it; don't close it.
+- Set Windows not to sleep while plugged in (Settings → System → Power). A sleeping PC can't
+  answer.
+- After Windows restarts (updates do this), open Ubuntu and run `lobsta` again.
