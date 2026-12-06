@@ -47,10 +47,10 @@ start it in `tmux`.
 
 Write to the bot as you would to any assistant: answers appear as they're written, with
 headings, tables and math. Keep your Telegram app up to date to see them that way. While it
-works you see what it's doing: its searches, the pages it reads, and what it's thinking. You
-can send photos and files too. Research
-questions ("compare…", "find out…") take a minute or two: it searches several sources and
-cites them.
+works you see what it's doing: its searches, the pages it reads, and what it's thinking. A
+message sent meanwhile gets a 👀 and is answered next. You can send photos and files too.
+Research questions ("compare…", "find out…") take a minute or two: it searches several sources
+and cites them.
 
 | In Telegram | |
 |---|---|
@@ -63,7 +63,7 @@ cites them.
 | On your computer | |
 |---|---|
 | `lobsta` | Run the bot |
-| `lobsta setup` | Add a model, or start over |
+| `lobsta setup` | Add a model or an Exa key, or start over |
 | `lobsta doctor` | Check everything and explain how to fix problems |
 | `lobsta eval` | Check that a model works with lobsta |
 | `lobsta config` | Edit the settings |
@@ -88,8 +88,8 @@ curl -fsSL https://raw.githubusercontent.com/nochinsky/lobsta/main/uninstall.sh 
 ```
 
 It removes lobsta, its sandbox containers and image, then asks before deleting `~/.lobsta`
-(settings, bot token, paired accounts, conversations). Podman and pipx stay installed. The Telegram bot itself stays too: delete it with `/deletebot` to
-@BotFather.
+(settings, bot token, paired accounts, conversations). Podman and pipx stay installed. The
+Telegram bot itself stays too: delete it with `/deletebot` to @BotFather.
 
 ## Documentation
 

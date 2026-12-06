@@ -228,7 +228,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--home", type=Path, default=HOME, help=f"data folder (default {HOME}; env LOBSTA_HOME)")
     parser.add_argument("--version", action="version", version=f"lobsta {__version__}")
     sub = parser.add_subparsers(dest="command", metavar="command")
-    s = sub.add_parser("setup", help="configure Telegram, a model and the sandbox")
+    s = sub.add_parser("setup", help="configure Telegram, a model, web search and the sandbox")
     s.add_argument("--token-file", help=argparse.SUPPRESS)
     for flag in ("--base-url", "--model", "--name", "--api-key-file"):
         s.add_argument(flag, help=argparse.SUPPRESS)

@@ -40,7 +40,8 @@ answers based on pages you don't trust.
 
 - **Telegram** carries every message and file exchanged with the bot. Bot chats are not
   end-to-end encrypted.
-- **Exa**, the search provider, sees search queries and the pages the model reads.
+- **Exa**, the search provider, sees search queries and the pages the model reads. When Exa
+  can't read a page, lobsta downloads it directly, and that site sees your IP address.
 - **Your model provider**, only if you use a cloud API. With a local server, conversations
   stay on your computer.
 - **PyPI** (pypi.org), once a day: lobsta asks for its latest version number, to tell you

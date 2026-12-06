@@ -114,7 +114,7 @@ laptop or a small always-on machine on the same network:
 
 1. Make the server listen on the network, not only on its own computer: llama.cpp, vLLM and
    SGLang `--host 0.0.0.0`; Ollama `OLLAMA_HOST=0.0.0.0`; LM Studio **Serve on Local Network**.
-2. Give it an API key (llama.cpp and vLLM `--api-key KEY`, SGLang `--api-key KEY`), so other
+2. Give it an API key (llama.cpp, vLLM and SGLang: `--api-key KEY`), so other
    devices on the network can't use it. Put the same key in lobsta.
 3. Use that computer's address in lobsta, e.g. `http://192.168.1.20:8080/v1`.
 
@@ -144,19 +144,22 @@ the model's card:
 - **LM Studio:** the model's settings in the app.
 - **vLLM, SGLang:** the model's `generation_config.json`, or the server's options.
 
-Thinking makes answers better, especially for calculations and current facts, and costs only a
-few seconds. Keep it on.
+Thinking makes answers better, especially for calculations and current facts. Keep it on, but
+mind the effort: at the highest effort with no budget (llama.cpp `--reasoning-budget -1` with a
+"high" or "xhigh" template), a simple question can think for minutes. If answers feel slow,
+lower the effort or set a budget on the server. Telegram shows what the model is thinking
+meanwhile.
 
 For a cloud API, where you can't change the server, send the fields yourself:
 `extra = { reasoning_effort = "high" }`.
 
 ## Check a model
 
-`lobsta eval` checks that a model works with lobsta. It sends 14 everyday requests (small talk,
-translation, calculations, current events, research, charts, files) and checks that the model
-uses the right tool, or none, and gets the answer. It takes a few minutes and doesn't touch your
-conversations. It is a quick check that everything works, not a measure of how smart the model is:
-a single failure can be chance, so run it again before worrying.
+`lobsta eval` checks that a model works with lobsta. It sends 15 everyday requests (small talk,
+translation, a table, calculations, current events, research, charts, files) and checks that the
+model uses the right tool, or none, and gets the answer. It takes a few minutes (more with a lot
+of thinking) and doesn't touch your conversations. It is a quick check that everything works, not
+a measure of how smart the model is: a single failure can be chance, so run it again before worrying.
 
 ```sh
 lobsta eval                         # the default model
@@ -165,7 +168,8 @@ lobsta eval --only research,chart   # some cases only
 ```
 
 The cases are in [`lobsta/data/evals.toml`](../lobsta/data/evals.toml); add your own. For
-reference, Qwen4-35B-A3B on llama.cpp passes all 14, in about 11 seconds per case.
+reference, Qwen4-35B-A3B on llama.cpp with high thinking effort passes all 15, in about 48 seconds
+per case.
 
 ## Troubleshooting
 
@@ -182,4 +186,7 @@ reference, Qwen4-35B-A3B on llama.cpp passes all 14, in about 11 seconds per cas
 - **Long conversations fail or answers are cut off.** `context` is larger than what the server
   uses: make them match, or start a `/new` conversation.
 - **The first answer takes long.** The server is loading the model. lobsta waits up to
-  `timeout` seconds (900 by default).
+  `timeout` seconds (900 by default). If it happens after every break, the server unloads idle
+  models (llama.cpp `--sleep-idle-seconds`, Ollama `OLLAMA_KEEP_ALIVE`): raise that time.
+- **Every answer takes minutes.** The model thinks at a very high effort; see
+  [Thinking and sampling](#thinking-and-sampling).
