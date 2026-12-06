@@ -272,6 +272,11 @@ class FakeExa(BaseHTTPRequestHandler):
     def do_POST(self):
         call = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         FakeExa.seen.append((self.path, self.headers.get("x-api-key"), call["params"]))
+        if self.headers.get("x-api-key") == "flaky" and sum(k == "flaky" for _, k, _ in FakeExa.seen) < 3:
+            self.send_response(429)   # busy for a moment: the third try gets through
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if self.headers.get("x-api-key") == "broke":   # a real key, no credits: Exa answers 200 with an error
             data = ("data: " + json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"isError": True, "content": [
                 {"type": "text", "text": "web_search_exa error (402): You have exceeded your credits limit.\n"
@@ -305,9 +310,9 @@ class SearchProviders(unittest.TestCase):
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), FakeExa)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.base = f"http://127.0.0.1:{self.server.server_port}/mcp"
-        patch = mock.patch.object(web, "EXA_MCP", self.base)
-        patch.start()
-        self.addCleanup(patch.stop)
+        for patch in (mock.patch.object(web, "EXA_MCP", self.base), mock.patch.object(web, "RETRY", (0, 0))):
+            patch.start()
+            self.addCleanup(patch.stop)
         FakeExa.seen = []
 
     def tearDown(self):
@@ -322,6 +327,11 @@ class SearchProviders(unittest.TestCase):
         self.assertEqual(params, {"name": "web_search_exa", "arguments": {"query": "q", "numResults": 3}})
         web.exa("web_search_exa", {"query": "q"})
         self.assertIsNone(FakeExa.seen[1][1])
+
+    def test_rate_limit_is_retried(self):
+        from lobsta.tools import web
+        self.assertIn("Title: hit", web.exa("web_search_exa", {}, "flaky"))
+        self.assertEqual([k for _, k, _ in FakeExa.seen], ["flaky"] * 3)
 
     def test_rate_limit_hint_only_without_a_key(self):
         from lobsta.tools import web

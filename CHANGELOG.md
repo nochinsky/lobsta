@@ -3,6 +3,14 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); before 1.0,
 minor versions may change the config format (old formats keep loading where possible).
 
+## 0.5.2 — 2026-12-06
+
+### Changed
+- **You see what lobsta is doing while it works.** Instead of a still "Thinking…", the preview
+  shows the steps taken so far (searches, pages, Python), Telegram's animated thinking block
+  with the current activity and a timer, and the line the model is thinking right now.
+- Exa's rate limit (HTTP 429) is retried twice, after 2 and 5 seconds, before a search fails.
+
 ## 0.5.1 — 2026-12-06
 
 ### Fixed

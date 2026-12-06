@@ -46,7 +46,9 @@ start it in `tmux`.
 ## Use
 
 Write to the bot as you would to any assistant: answers appear as they're written, with
-headings, tables and math. Keep your Telegram app up to date to see them that way. You can send photos and files too. Research
+headings, tables and math. Keep your Telegram app up to date to see them that way. While it
+works you see what it's doing: its searches, the pages it reads, and what it's thinking. You
+can send photos and files too. Research
 questions ("compare…", "find out…") take a minute or two: it searches several sources and
 cites them.
 

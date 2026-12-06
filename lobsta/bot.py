@@ -35,32 +35,59 @@ Send text, photos or files.{extra}
 /status – what's going on"""
 
 
+def plain(text: str) -> str:
+    """Text shown literally in Markdown (a search query, a line of thinking)."""
+    return re.sub(r"([\\`*_\[\]()<>#|~$=+!-])", r"\\\1", text)
+
+
+def html_text(text: str) -> str:
+    """Text inside an HTML tag of a rich message."""
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def latest_line(reasoning: str, width: int = 120) -> str:
+    """The line the model is thinking right now, cut to its last `width` characters."""
+    lines = [line.strip(" \t-*#>`") for line in reasoning[-2000:].splitlines()]
+    line = re.sub(r"\*\*|__|`", "", next((line for line in reversed(lines) if line), ""))
+    if len(line) > width:
+        line = "…" + line[-width:].split(" ", 1)[-1]
+    return line
+
+
 class Draft(threading.Thread):
     """The answer as it's being written, shown with Telegram's streaming preview
-    (sendRichMessageDraft): about once a second, "Thinking…" or the current tool until text
-    arrives, with a Stop button. A draft lasts 30 s, so it is refreshed while tools run. If
-    Telegram refuses drafts, falls back to "typing…" and a status message."""
-    INTERVAL, REFRESH = 1.0, 20.0
+    (sendRichMessageDraft), with a Stop button. Until text arrives it shows what is happening:
+    the steps taken so far (searches, pages, Python), then Telegram's animated thinking block
+    with the current activity and a timer, and the line the model is thinking right now. A draft
+    lasts 30 s, so it is resent while nothing changes. If Telegram refuses drafts, falls back
+    to "typing…" and a status message."""
+    INTERVAL, TICK, REFRESH = 1.0, 2.0, 20.0
 
     def __init__(self, tg, chat_id: int):
         super().__init__(daemon=True, name=f"draft-{chat_id}")
         self.tg, self.chat_id = tg, chat_id
         self.id = random.randint(1, 2**31 - 1)
-        self.text, self.status = "", ""
+        self.text, self.status, self.reasoning = "", "", ""
+        self.steps: list[str] = []
+        self.started = time.monotonic()
         self.works, self.shown = True, False
         self.status_id = None   # the fallback status message
         self.done = threading.Event()
         self.changed = threading.Event()
 
     def stream(self, kind: str, text: str):
-        """Called from the agent while the model writes."""
+        """Called from the agent while the model writes: the answer, or its thinking, so far."""
         if kind == "text" and text != self.text:
             self.text, self.status = text, ""
+            self.changed.set()
+        elif kind == "thinking":
+            self.reasoning, self.status = text, ""   # thinking again: the step before has finished
             self.changed.set()
 
     def set_status(self, line: str):
         """A tool started (or the conversation is being summarized)."""
-        self.text, self.status = "", line
+        self.text, self.status, self.reasoning = "", line, ""
+        self.steps.append(line)
         if self.works:
             return self.changed.set()
         if self.status_id:
@@ -72,9 +99,14 @@ class Draft(threading.Thread):
     def markdown(self) -> str:
         if self.text:
             return self.text[-RICH_LIMIT:]
-        if self.status:   # a tool's line can hold a search query: shown literally
-            return re.sub(r"([\\`*_\[\]()<>#|~$=+!-])", r"\\\1", self.status)
-        return "<tg-thinking>Thinking...</tg-thinking>"
+        seconds = int(time.monotonic() - self.started)
+        clock = f"{seconds // 60}m {seconds % 60}s" if seconds >= 60 else f"{seconds}s"
+        done = self.steps[:-1] if self.status else self.steps
+        parts = ["\n".join(f"- {plain(step)}" for step in done[-6:])] if done else []
+        parts.append(f"<tg-thinking>{html_text(self.status or 'Thinking')} · {clock}</tg-thinking>")
+        if thought := latest_line(self.reasoning):
+            parts.append(f"_{plain(thought)}_")
+        return "\n\n".join(parts)
 
     def run(self):
         last = 0.0
@@ -83,7 +115,8 @@ class Draft(threading.Thread):
                 self.tg.quiet("sendChatAction", chat_id=self.chat_id, action="typing")
                 self.done.wait(4.5)
                 continue
-            if self.changed.is_set() or time.monotonic() - last > self.REFRESH:
+            idle = time.monotonic() - last
+            if self.changed.is_set() or idle > self.REFRESH or (not self.text and idle > self.TICK):   # the clock moves
                 self.changed.clear()
                 last = time.monotonic()
                 try:

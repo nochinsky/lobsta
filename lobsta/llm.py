@@ -84,7 +84,7 @@ class Request:
 
 class Stream:
     """Builds the assistant message from streamed chunks; tells on_delta("text", answer so far)
-    and on_delta("thinking", "") as they arrive."""
+    and on_delta("thinking", thinking so far) as they arrive."""
 
     def __init__(self, on_delta: Callable[[str, str], None]):
         self.on_delta = on_delta
@@ -104,7 +104,7 @@ class Stream:
         delta = ((chunk.get("choices") or [{}])[0] or {}).get("delta") or {}
         if reasoning := delta.get("reasoning_content") or delta.get("reasoning"):
             self.reasoning += reasoning
-            self.on_delta("thinking", "")
+            self.on_delta("thinking", self.reasoning)
         if delta.get("content"):
             self.content += delta["content"]
             self.on_delta("text", self.content)

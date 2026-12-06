@@ -50,8 +50,9 @@ sent to it, with a clear reply, until it is up. Keep it running with `tmux`/`scr
    not re-run; the model is told to use the earlier result.
 6. Model replies are streamed (`stream: true`; `llm.Stream` rebuilds text, reasoning and tool
    calls from the chunks). A `Draft` shows them with `sendRichMessageDraft`, Telegram's
-   streaming preview, about once a second: "Thinking…" until text arrives, the tool's line
-   ("🔎 …", "🐍 …") while one runs. Its Stop button sends `stopped_message_generation`, handled
+   streaming preview, about once a second. Until text arrives it shows the turn's progress: the
+   steps done so far ("🔎 …", "📖 …"), Telegram's animated thinking block with the current
+   activity and a timer, and the line the model is thinking right now (from its reasoning). Its Stop button sends `stopped_message_generation`, handled
    like `/stop`. The answer is then sent with `sendRichMessage` (Markdown with headings, tables
    and math, up to 32,768 characters), falling back to HTML if Telegram refuses it. Where drafts
    are refused, "typing…" and an edited status message stand in.

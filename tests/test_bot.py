@@ -162,6 +162,23 @@ class BotFlow(unittest.TestCase):
         self.assertEqual([p["text"] for m, p in tg.calls if m == "sendMessage"], ["🔎 searching"])
         self.assertEqual(methods[-1], "deleteMessage")
 
+    def test_draft_shows_steps_activity_and_thinking(self):
+        from lobsta.bot import Draft, latest_line
+        draft = Draft(FakeTelegram(), USER)
+        self.assertEqual(draft.markdown(), "<tg-thinking>Thinking · 0s</tg-thinking>")
+        draft.stream("thinking", "Plan.\nThe user wants **today's** price; check two sources")
+        self.assertEqual(draft.markdown(), "<tg-thinking>Thinking · 0s</tg-thinking>\n\n"
+                                           "_The user wants today's price; check two sources_")
+        draft.set_status("🔎 btc price <today>")   # a tool runs: it's the current activity, escaped
+        self.assertEqual(draft.markdown(), "<tg-thinking>🔎 btc price &lt;today&gt; · 0s</tg-thinking>")
+        draft.stream("thinking", "Coindesk says")   # thinking again: the search is a finished step
+        draft.started -= 75
+        self.assertEqual(draft.markdown(), "- 🔎 btc price \\<today\\>\n\n<tg-thinking>Thinking · 1m 15s</tg-thinking>"
+                                           "\n\n_Coindesk says_")
+        draft.stream("text", "It's **$1**.")   # the answer replaces everything
+        self.assertEqual(draft.markdown(), "It's **$1**.")
+        self.assertEqual(latest_line("x\n" + "word " * 60), "…" + ("word " * 24).strip())
+
     def test_model_buttons(self):
         self.pair()
         self.deliver(message(USER, "/model"))

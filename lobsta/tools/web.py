@@ -10,6 +10,7 @@ import ipaddress
 import json
 import re
 import socket
+import time
 import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
@@ -19,6 +20,7 @@ from lobsta.tools import Tool
 
 EXA_MCP = "https://mcp.exa.ai/mcp"
 UA = f"lobsta/{__version__}"
+RETRY = (2, 5)   # seconds to wait after HTTP 429 before trying again
 
 
 def exa(tool: str, arguments: dict, api_key: str = "", timeout: float = 60) -> str:
@@ -27,14 +29,18 @@ def exa(tool: str, arguments: dict, api_key: str = "", timeout: float = 60) -> s
         headers["x-api-key"] = api_key
     req = urllib.request.Request(f"{EXA_MCP}?tools={tool}", method="POST", headers=headers, data=json.dumps(
         {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}}).encode())
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            body = r.read().decode("utf-8", errors="replace")
-    except urllib.error.HTTPError as e:
-        e.close()
-        hint = " (free tier's rate limit: add a free Exa key with  lobsta setup)" if e.code == 429 and not api_key \
-            else " (rate limit)" if e.code == 429 else ""
-        raise RuntimeError(f"Exa returned HTTP {e.code}{hint}") from None
+    for wait in (*RETRY, None):   # a rate limit is per moment: wait a little and try again
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                body = r.read().decode("utf-8", errors="replace")
+            break
+        except urllib.error.HTTPError as e:
+            e.close()
+            if e.code != 429 or wait is None:
+                hint = " (free tier's rate limit: add a free Exa key with  lobsta setup)" if e.code == 429 and \
+                    not api_key else " (rate limit)" if e.code == 429 else ""
+                raise RuntimeError(f"Exa returned HTTP {e.code}{hint}") from None
+            time.sleep(wait)
     reply = None
     for line in body.splitlines():
         if line.startswith("data:") and line[5:].strip():

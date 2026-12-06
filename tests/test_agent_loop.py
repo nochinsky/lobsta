@@ -256,7 +256,7 @@ class AgentLoop(unittest.TestCase):
                 self.assertEqual(json.loads(conv.messages[1]["tool_calls"][0]["function"]["arguments"]), {"expression": "6*7"})
                 self.assertEqual(conv.messages[1]["reasoning_content"], "Let me think.")
                 self.assertIn(("text", "The answer is 42."), seen)
-                self.assertIn(("thinking", ""), seen)
+                self.assertIn(("thinking", "Let me think."), seen)   # the thinking so far
                 self.assertTrue(FakeModel.requests[-1]["body"]["stream"])
         finally:
             server.shutdown()
