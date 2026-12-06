@@ -3,6 +3,15 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); before 1.0,
 minor versions may change the config format (old formats keep loading where possible).
 
+## 0.5.4 — 2026-12-06
+
+### Fixed
+- Stopping a summary (`/stop`, or the Stop button) took effect only once the summary was
+  written: cancelling now interrupts a model request at once, also while nothing is streamed.
+- When summarizing, the latest turns kept word for word were measured with the model's earlier
+  thinking, which is never sent again: with a model that thinks a lot, fewer turns were kept
+  than fit.
+
 ## 0.5.3 — 2026-12-06
 
 ### Fixed

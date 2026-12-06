@@ -100,6 +100,15 @@ def _summary(conv: Conversation) -> tuple[str, int]:
     return "", 0
 
 
+def _aged(m: dict) -> dict:
+    """A message of an earlier turn as it is sent: without its reasoning, tool output shortened."""
+    m = dict(m)
+    m.pop("reasoning_content", None)
+    if m["role"] == "tool" and len(m.get("content", "")) > OLD_TOOL_RESULT:
+        m["content"] = m["content"][:OLD_TOOL_RESULT] + "\n[... shortened ...]"
+    return m
+
+
 def _prepared(conv: Conversation, model: Model) -> list[dict]:
     """The messages since the latest summary as the model sees them: the current turn's images
     resolved, old tool output shortened, old reasoning dropped, interrupted tool calls closed."""
@@ -111,11 +120,7 @@ def _prepared(conv: Conversation, model: Model) -> list[dict]:
         if m["role"] == "user" and isinstance(m.get("content"), list):
             m["content"] = [_image_part(conv, p, i == last_user, model.vision) if p.get("type") == "image_file" else p
                             for p in m["content"]]
-        if i < last_user:
-            m.pop("reasoning_content", None)
-            if m["role"] == "tool" and len(m.get("content", "")) > OLD_TOOL_RESULT:
-                m["content"] = m["content"][:OLD_TOOL_RESULT] + "\n[... shortened ...]"
-        out.append(m)
+        out.append(_aged(m) if i < last_user else m)
     return _close_interrupted(out)
 
 
@@ -188,7 +193,8 @@ def compact(model: Model, conv: Conversation, request_box: list, status: Callabl
     """When the conversation since the latest summary no longer fits the budget, summarize all
     but its latest turns with the model; the summary is stored in the history (nothing is
     deleted). A small context keeps a local model accurate and fast, and since this happens
-    once per budget's worth of conversation, the server can reuse its cache in between."""
+    once per budget's worth of conversation, the server can reuse its cache in between.
+    status is told once the request is in request_box (where it can be cancelled), before it's sent."""
     budget = _budget(model)
     if sum(_size(m) for m in _prepared(conv, model)) <= budget:
         return False
@@ -199,19 +205,19 @@ def compact(model: Model, conv: Conversation, request_box: list, status: Callabl
         return False   # only the current turn: nothing earlier to summarize
     keep, tail = users[-1], sum(_size(m) for m in msgs[users[-1]:] if m["role"] != "summary")
     for a, b in zip(reversed(users[:-1]), reversed(users[1:])):
-        tail += sum(_size(m) for m in msgs[a:b] if m["role"] != "summary")
+        tail += sum(_size(_aged(m)) for m in msgs[a:b] if m["role"] != "summary")   # as sent
         if tail > budget * KEEP_RECENT:
             break
         keep = a
     older = [m for m in msgs[start:keep] if m["role"] != "summary"]
     if not older:
         return False
-    status("🗜 Summarizing the earlier conversation")
     prompt = SUMMARY_PROMPT + (f"\n\nSummary of what came before:\n{old_summary}" if old_summary else "")
     # no tools and a short answer: this request may use ~75% of the context (the rest: thinking)
     prompt += "\n\nConversation:\n" + _transcript(older, int(model.context * 0.75 * 3))
     request = llm.Request()
     request_box[:] = [request]
+    status("🗜 Summarizing the earlier conversation")
     try:
         reply = llm.chat(model, [{"role": "user", "content": prompt}], [], request)
     except llm.Cancelled:

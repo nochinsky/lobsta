@@ -94,7 +94,12 @@ can reuse its cache; trimming the oldest turn instead changed the beginning on e
 The summary request may use ~75% of the context; if the older part is longer, the assistant's
 answers and tool results are abbreviated in it (marked), never the user's own messages, which
 carry what must be remembered. Measured on Qwen4 with a small context: facts given in the first
-message survive two compactions.
+message survive two compactions. A 111,000-token conversation (facts spread among similar ones
+meant to mislead, one of them only in a search result) was answered right in every run: read
+directly at a 262k context, and from a summary at 128k and 32k (two runs each).
+So there is no fixed cap: 60% of the model's context, and models that hold long contexts well
+summarize less. A long window costs time only when the server has to read it from scratch
+(after a restart or unloading an idle model): about three minutes for 111,000 tokens.
 
 ## Thinking and sampling
 

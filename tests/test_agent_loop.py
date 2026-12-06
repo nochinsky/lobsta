@@ -2,6 +2,7 @@
 import json
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -85,9 +86,11 @@ class LoopingModel(BaseHTTPRequestHandler):
 
 class Summarizer(BaseHTTPRequestHandler):
     """Requests without tools are summary requests: answered with a summary (or HTTP 500 when
-    `fail` is set). Chat requests are answered with "fine". Every request body is recorded."""
+    `fail` is set; after `delay` seconds). Chat requests are answered with "fine". Every request
+    body is recorded."""
     bodies: list = []
     fail = False
+    delay = 0.0
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -97,11 +100,16 @@ class Summarizer(BaseHTTPRequestHandler):
             self.end_headers()
             return
         text = f"SUMMARY-{len(Summarizer.bodies)}" if "tools" not in body else "fine"
+        if "tools" not in body:
+            time.sleep(Summarizer.delay)
         data = json.dumps({"choices": [{"message": {"role": "assistant", "content": text}}]}).encode()
-        self.send_response(200)
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+        except OSError:   # the client cancelled the request
+            pass
 
     def log_message(self, *args):
         pass
@@ -109,7 +117,7 @@ class Summarizer(BaseHTTPRequestHandler):
 
 class Compaction(unittest.TestCase):
     def setUp(self):
-        Summarizer.bodies, Summarizer.fail = [], False
+        Summarizer.bodies, Summarizer.fail, Summarizer.delay = [], False, 0.0
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Summarizer)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.tmp = tempfile.TemporaryDirectory()
@@ -125,10 +133,11 @@ class Compaction(unittest.TestCase):
         self.server.server_close()
         self.tmp.cleanup()
 
-    def turns(self, first: int, n: int):
+    def turns(self, first: int, n: int, reasoning: str = ""):
         for i in range(first, first + n):
             self.conv.append({"role": "user", "content": f"q{i} " + "x" * 400})
-            self.conv.append({"role": "assistant", "content": f"a{i} " + "y" * 200})
+            self.conv.append({"role": "assistant", "content": f"a{i} " + "y" * 200,
+                              **({"reasoning_content": reasoning} if reasoning else {})})
 
     def ask(self, text: str, statuses: list) -> str:
         self.conv.append({"role": "user", "content": text})
@@ -162,6 +171,23 @@ class Compaction(unittest.TestCase):
         summaries = [m for m in self.conv.messages if m["role"] == "summary"]
         self.assertEqual(len(summaries), 2)
         self.assertGreater(summaries[1]["from"], summaries[0]["from"])
+
+    def test_cancel_interrupts_a_request_waiting_for_its_reply(self):
+        Summarizer.delay = 3.0   # an unstreamed reply, as a summary is: nothing arrives until it's done
+        request = llm.Request()
+        threading.Timer(0.3, request.cancel).start()
+        start = time.time()
+        with self.assertRaises(llm.Cancelled):
+            llm.chat(self.model, [{"role": "user", "content": "x"}], [], request)
+        self.assertLess(time.time() - start, 1.5)
+        Summarizer.delay = 0.0
+
+    def test_recent_turns_are_measured_as_sent(self):
+        # Old reasoning is never sent again, so it must not crowd the latest turns out of the window.
+        self.turns(0, 7, reasoning="r" * 3000)
+        self.ask("latest question", [])
+        texts = [m["content"] for m in Summarizer.bodies[-1]["messages"][1:]]
+        self.assertTrue(any(t.startswith("q6 ") for t in texts), "the previous turn is kept word for word")
 
     def test_transcript_shortens_answers_not_the_users_facts(self):
         msgs = [{"role": "user", "content": "remember: my favourite colour is teal"},

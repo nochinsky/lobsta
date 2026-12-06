@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import socket
 import threading
 import urllib.parse
 from typing import Callable
@@ -36,11 +37,13 @@ class Request:
     def cancel(self):
         with self._lock:
             self.cancelled = True
-            if self._conn:
-                try:
-                    self._conn.sock and self._conn.sock.close()
+            sock = self._conn and self._conn.sock
+            if sock:
+                try:   # shutdown wakes a thread blocked reading it; close alone doesn't (Linux)
+                    sock.shutdown(socket.SHUT_RDWR)
                 except OSError:
                     pass
+                sock.close()
 
     def post_json(self, url: str, body: dict, headers: dict, timeout: float,
                   on_line: Callable[[bytes], None] | None = None) -> dict | None:
