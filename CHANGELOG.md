@@ -3,6 +3,15 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); before 1.0,
 minor versions may change the config format (old formats keep loading where possible).
 
+## 0.5.3 — 2026-12-06
+
+### Fixed
+- An answer could be lost when the network dropped just as it was being sent (Telegram's
+  rate limit too): sending now retries for about a minute. A message Telegram refuses still
+  falls back to plain formatting at once.
+- A message sent while lobsta was still working on the previous one got no sign that it had
+  arrived. It now gets a 👀 reaction, and is answered right after the current reply.
+
 ## 0.5.2 — 2026-12-06
 
 ### Changed

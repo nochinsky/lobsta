@@ -126,6 +126,20 @@ class BotFlow(unittest.TestCase):
         self.assertTrue(drafts and all(p["can_stop"] for p in drafts))
         self.assertIn("Thinking", drafts[0]["rich_message"]["markdown"])
 
+    def test_a_message_that_has_to_wait_gets_a_reaction(self):
+        from lobsta import tools as toolbox
+        self.pair()
+        w = self.bot.worker(USER)
+        self.deliver(message(USER, "first"))   # idle: answered right away, no reaction
+        self.assertTrue(self.tg.wait_for(lambda t: t == "The answer is 42."), self.tg.sent)
+        self.assertNotIn("setMessageReaction", [m for m, _ in self.tg.calls])
+        w.turn = toolbox.Turn(chat_id=USER, workspace=Path(self.tmp.name), sandbox_key="k", send_file=None)
+        self.deliver(message(USER, "second"))
+        reactions = [p for m, p in self.tg.calls if m == "setMessageReaction"]
+        self.assertEqual(reactions[0]["reaction"], [{"type": "emoji", "emoji": "👀"}])
+        self.assertTrue(self.tg.wait_for(lambda t: t == "The answer is 42." and len(self.tg.rich) == 2), self.tg.sent)
+        w.turn = None
+
     def test_stop_button_on_the_draft(self):
         from lobsta import tools as toolbox
         self.pair()

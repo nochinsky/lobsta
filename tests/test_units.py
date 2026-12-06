@@ -248,6 +248,41 @@ class Configuration(unittest.TestCase):
         self.assertTrue(TOKEN.fullmatch("123456789:AAH" + "x" * 32))
         self.assertFalse(TOKEN.fullmatch("123456789:AAHxx 123456789:AAHxx"))
 
+class Delivery(unittest.TestCase):
+    def telegram(self, failures: list):
+        from lobsta.telegram import Telegram
+        tg = Telegram("t")
+        tg.RETRY = (0, 0, 0, 0)
+        tg.calls = []
+
+        def call(method, _timeout=30, **params):
+            tg.calls.append((method, params.get("parse_mode")))
+            if failures:
+                raise failures.pop(0)
+            return {"message_id": 1}
+        tg.call = call
+        return tg
+
+    def test_answers_ride_out_network_blips(self):
+        from lobsta.telegram import TelegramError
+        tg = self.telegram([TelegramError("network: reset", network=True), TelegramError("flood", retry_after=0.01)])
+        self.assertEqual(tg.send_rich(1, "**hi**"), {"message_id": 1})
+        self.assertEqual([m for m, _ in tg.calls], ["sendRichMessage"] * 3)   # retried, never downgraded
+
+    def test_a_refused_message_falls_back_at_once(self):
+        from lobsta.telegram import TelegramError
+        tg = self.telegram([TelegramError("Bad Request: can't parse"), TelegramError("Bad Request: can't parse")])
+        tg.send_rich(1, "**hi**")
+        self.assertEqual(tg.calls, [("sendRichMessage", None), ("sendMessage", "HTML"), ("sendMessage", None)])
+
+    def test_a_long_outage_is_raised(self):
+        from lobsta.telegram import TelegramError
+        tg = self.telegram([TelegramError("network: down", network=True) for _ in range(5)])
+        with self.assertRaisesRegex(TelegramError, "network"):
+            tg.send(1, "hi")
+        self.assertEqual(len(tg.calls), 5)
+
+
 class ToolSet(unittest.TestCase):
     def config(self, sandbox: bool, search: str = "exa"):
         return Config(home=Path("."), telegram_token="t", models={"m": Model(name="m", base_url="", model="m")},

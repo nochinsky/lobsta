@@ -17,9 +17,9 @@ RICH_LIMIT = 30000   # rich messages hold 32,768 characters; leave room for Tele
 
 
 class TelegramError(Exception):
-    def __init__(self, message: str, retry_after: int = 0):
+    def __init__(self, message: str, retry_after: int = 0, network: bool = False):
         super().__init__(message)
-        self.retry_after = retry_after
+        self.retry_after, self.network = retry_after, network
 
 
 class Telegram:
@@ -37,7 +37,7 @@ class Telegram:
             except Exception:
                 raise TelegramError(f"HTTP {e.code}") from None
         except (urllib.error.URLError, TimeoutError, OSError) as e:
-            raise TelegramError(f"network: {getattr(e, 'reason', e)}") from None
+            raise TelegramError(f"network: {getattr(e, 'reason', e)}", network=True) from None
         if not data.get("ok"):
             retry = (data.get("parameters") or {}).get("retry_after", 0)
             raise TelegramError(data.get("description", "Telegram error"), retry)
@@ -71,17 +71,30 @@ class Telegram:
             return r.read(max_bytes + 1)[:max_bytes]
 
     # ---- conveniences ----
+    RETRY = (2, 5, 15, 30)   # seconds between tries of a message through network trouble
+
+    def deliver(self, method: str, **params):
+        """call() for a message someone is waiting for: rides out network blips and flood limits
+        (about a minute). Telegram refusing the message itself is raised at once."""
+        for wait in (*self.RETRY, None):
+            try:
+                return self.call(method, **params)
+            except TelegramError as e:
+                if wait is None or not (e.network or e.retry_after):
+                    raise
+                time.sleep(e.retry_after or wait)
+
     def send(self, chat_id: int, text: str):
         """Markdown-ish text, as Telegram HTML; falls back to plain text per part."""
         last = None
         for part in split_message(text):
             try:
-                last = self.call("sendMessage", chat_id=chat_id, text=to_html(part), parse_mode="HTML",
-                                 link_preview_options={"is_disabled": True})
+                last = self.deliver("sendMessage", chat_id=chat_id, text=to_html(part), parse_mode="HTML",
+                                    link_preview_options={"is_disabled": True})
             except TelegramError as e:
-                if e.retry_after:
-                    time.sleep(e.retry_after)
-                last = self.call("sendMessage", chat_id=chat_id, text=part, link_preview_options={"is_disabled": True})
+                if e.network:
+                    raise
+                last = self.deliver("sendMessage", chat_id=chat_id, text=part, link_preview_options={"is_disabled": True})
         return last
 
     def send_rich(self, chat_id: int, markdown: str):
@@ -90,10 +103,10 @@ class Telegram:
         last = None
         for part in split_message(markdown, RICH_LIMIT):
             try:
-                last = self.call("sendRichMessage", chat_id=chat_id, rich_message={"markdown": part})
+                last = self.deliver("sendRichMessage", chat_id=chat_id, rich_message={"markdown": part})
             except TelegramError as e:
-                if e.retry_after:
-                    time.sleep(e.retry_after)
+                if e.network:
+                    raise
                 last = self.send(chat_id, part)
         return last
 

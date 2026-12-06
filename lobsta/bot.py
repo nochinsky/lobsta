@@ -420,6 +420,9 @@ class Bot:
         elif text.startswith("/"):
             self.command(msg, text, w)
         else:
+            if w.busy or not w.inbox.empty():   # it's answered after the current reply: show it arrived
+                self.tg.quiet("setMessageReaction", chat_id=chat_id, message_id=msg["message_id"],
+                              reaction=[{"type": "emoji", "emoji": "👀"}])
             w.inbox.put(msg)
 
     def janitor(self):
