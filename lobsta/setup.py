@@ -201,9 +201,15 @@ def server_facts(base_url: str, model: str, api_key: str = "") -> tuple[int | No
         context = (props.get("default_generation_settings") or {}).get("n_ctx") or props.get("n_ctx")
         if isinstance(props.get("modalities"), dict):
             vision = bool(props["modalities"].get("vision"))
-    if context is None:                                                 # vLLM, SGLang
+    if context is None or vision is None:   # vLLM, SGLang; llama.cpp in router mode; OpenRouter-style lists
         entry = next((m for m in get(f"{root}/v1/models").get("data", []) if m.get("id") == model), {})
-        context = entry.get("max_model_len")
+        args = [str(a) for a in (entry.get("status") or {}).get("args") or []]   # llama.cpp router: the model's flags
+        flag = next((args[i + 1] for i, a in enumerate(args[:-1]) if a in ("--ctx-size", "-c")), "")
+        context = context or entry.get("max_model_len") or (int(flag) if flag.isdigit() else 0) \
+            or entry.get("context_length")   # the model's maximum: only when nothing says what is served
+        modalities = (entry.get("architecture") or {}).get("input_modalities")
+        if vision is None and isinstance(modalities, list):
+            vision = "image" in modalities
     if context is None or vision is None:                               # LM Studio
         lm = get(f"{root}/api/v0/models/{urllib.parse.quote(model, safe='')}")
         context = context or lm.get("loaded_context_length")
@@ -316,7 +322,7 @@ def pair_now(tg, access, bot_name: str) -> bool:
 
 def setup_exa(home: Path) -> bool:
     """Ask for an optional Exa key, check it with one search and save it as LOBSTA_HOME/exa-key."""
-    from lobsta.tools.web import exa
+    from lobsta.tools.web import exa, no_credits
     print("  lobsta searches the web with Exa. Without a key it uses Exa's free tier, which is rate-limited")
     print("  (searches fail with HTTP 429 at busy times). A free key avoids that: https://dashboard.exa.ai/api-keys")
     while True:
@@ -326,13 +332,18 @@ def setup_exa(home: Path) -> bool:
             return False
         try:
             exa("web_search_exa", {"query": "python.org", "numResults": 1}, key, timeout=20)
+            note = f"  {OK} key works"
         except Exception as e:
-            print(f"  {BAD} that key didn't work: {str(e).splitlines()[0]}", file=sys.stderr)
-            if not sys.stdin.isatty():
-                return False
-            continue
+            if no_credits(e):   # a real key; the account has no credits (yet)
+                note = (f"  {WARN} the key is valid, but your Exa account has no credits (see Billing at\n"
+                        "    https://dashboard.exa.ai). Until it has some, lobsta searches with the free tier.")
+            else:
+                print(f"  {BAD} that key didn't work: {str(e).splitlines()[0]}", file=sys.stderr)
+                if not sys.stdin.isatty():
+                    return False
+                continue
         write_atomic(home / cfgmod.EXA_KEY, f"# Exa API key for lobsta's web search. Private.\n{key}\n", 0o600)
-        print(f"  {OK} key works")
+        print(note)
         return True
 
 

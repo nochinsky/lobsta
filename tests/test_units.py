@@ -187,6 +187,13 @@ class Configuration(unittest.TestCase):
             "vllm": {"/v1/models": {"data": [{"id": "other", "max_model_len": 1}, {"id": "m", "max_model_len": 32000}]}},
             "lmstudio": {"/api/v0/models/org%2Fm": {"type": "vlm", "loaded_context_length": 16384}},
             "ollama": {"/api/show": {"capabilities": ["completion", "vision"], "parameters": "num_ctx 8192\ntemperature 1"}},
+            # llama.cpp in router mode: /props is the router's; the model's flags and modalities are in the list
+            "router": {"/props": {"role": "router", "default_generation_settings": {"n_ctx": 0}},
+                       "/v1/models": {"data": [{"id": "m", "context_length": 1048576,
+                                                "architecture": {"input_modalities": ["text", "image"]},
+                                                "status": {"value": "loaded", "args": ["--ctx-size", "262144"]}}]}},
+            "openrouter": {"/v1/models": {"data": [{"id": "m", "context_length": 131072,
+                                                    "architecture": {"input_modalities": ["text"]}}]}},
         }
 
         class Server(BaseHTTPRequestHandler):
@@ -215,6 +222,8 @@ class Configuration(unittest.TestCase):
             self.assertEqual(server_facts(f"{base}/vllm/v1/", "m"), (32000, None))
             self.assertEqual(server_facts(f"{base}/lmstudio/v1", "org/m"), (16384, True))
             self.assertEqual(server_facts(f"{base}/ollama/v1", "m"), (8192, True))
+            self.assertEqual(server_facts(f"{base}/router/v1", "m"), (262144, True))
+            self.assertEqual(server_facts(f"{base}/openrouter/v1", "m"), (131072, False))
             self.assertEqual(server_facts(f"{base}/unknown/v1", "m"), (None, None))
         finally:
             server.shutdown()
@@ -252,12 +261,26 @@ class ToolSet(unittest.TestCase):
         self.assertEqual(list(tools.build(self.config(False, "none"))), ["calc"])
 
 
+def load_key(home: Path) -> str:
+    from lobsta.config import read_secret
+    return read_secret("exa-key", home)
+
+
 class FakeExa(BaseHTTPRequestHandler):
     seen: list = []
 
     def do_POST(self):
         call = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         FakeExa.seen.append((self.path, self.headers.get("x-api-key"), call["params"]))
+        if self.headers.get("x-api-key") == "broke":   # a real key, no credits: Exa answers 200 with an error
+            data = ("data: " + json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"isError": True, "content": [
+                {"type": "text", "text": "web_search_exa error (402): You have exceeded your credits limit.\n"
+                                         "Timestamp: x"}]}}) + "\n\n").encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if self.headers.get("x-api-key") == "busy" or (not self.headers.get("x-api-key") and "busy" in self.path):
             self.send_response(429)
             self.send_header("Content-Length", "0")
@@ -307,6 +330,13 @@ class SearchProviders(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, r"HTTP 429 \(rate limit\)$"):
             web.exa("web_search_exa", {}, "busy")
 
+    def test_a_key_without_credits_falls_back_to_the_free_tier(self):
+        from lobsta.tools import web
+        tools = {tool.name: tool for tool in web.tools(Config(
+            home=Path("."), telegram_token="t", models={}, search=Search(exa_api_key="broke")))}
+        self.assertIn("Title: hit", tools["web_search"].run({"query": "q"}, None))
+        self.assertEqual([key for _, key, _ in FakeExa.seen], ["broke", None])
+
     def test_setup_saves_a_working_key(self):
         import io
         from unittest import mock
@@ -319,8 +349,12 @@ class SearchProviders(unittest.TestCase):
             self.assertFalse((home / "exa-key").exists())
             with mock.patch("sys.stdin", io.StringIO("\n")):       # skipped
                 self.assertFalse(setup_exa(home))
+            with mock.patch("sys.stdin", io.StringIO("broke\n")):     # valid, no credits: kept for later
+                self.assertTrue(setup_exa(home))
+            self.assertEqual(load_key(home), "broke")
             with mock.patch("sys.stdin", io.StringIO("good-key\n")):
                 self.assertTrue(setup_exa(home))
+            self.assertEqual(load_key(home), "good-key")
             self.assertEqual((home / "exa-key").stat().st_mode & 0o777, 0o600)
             write_config(home, '[models.a]\nbase_url = "http://x"\nmodel = "m"\n')
             self.assertEqual(load(home).search.exa_api_key, "good-key")

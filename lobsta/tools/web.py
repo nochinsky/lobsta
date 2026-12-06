@@ -50,6 +50,11 @@ def exa(tool: str, arguments: dict, api_key: str = "", timeout: float = 60) -> s
     return text
 
 
+def no_credits(error: Exception) -> bool:
+    """Exa's HTTP 402: the key is real, but its account has no credits left (or none yet)."""
+    return bool(re.search(r"\b402\b", str(error).split("\n", 1)[0]))
+
+
 class _Text(html.parser.HTMLParser):
     SKIP = {"script", "style", "noscript", "svg", "head", "nav", "footer", "form"}
     BLOCK = {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "section", "article", "pre"}
@@ -122,12 +127,20 @@ def direct_fetch(url: str, max_chars: int) -> str:
 
 def tools(config) -> list[Tool]:
     s = config.search
+    def call(tool: str, arguments: dict) -> str:
+        try:
+            return exa(tool, arguments, s.exa_api_key)
+        except RuntimeError as e:   # the key's account ran out of credits: the free tier still works
+            if s.exa_api_key and no_credits(e):
+                return exa(tool, arguments)
+            raise
+
     def search(args, turn):
         query = str(args.get("query", "")).strip()
         if not query:
             return "Error: empty query"
         n = max(1, min(int(args.get("num_results", 5)), 10))
-        return exa("web_search_exa", {"query": query, "numResults": n}, s.exa_api_key) or "No results."
+        return call("web_search_exa", {"query": query, "numResults": n}) or "No results."
 
     def fetch(args, turn):
         urls = args.get("urls") or ([args["url"]] if args.get("url") else [])
@@ -136,7 +149,7 @@ def tools(config) -> list[Tool]:
             return "Error: give urls"
         max_chars = max(500, min(int(args.get("max_chars", 8000)), 30000))
         try:   # Exa reads pages for us (handles JS pages and PDFs; sites see Exa, not us)
-            text = exa("web_fetch_exa", {"urls": urls, "maxCharacters": max_chars}, s.exa_api_key)
+            text = call("web_fetch_exa", {"urls": urls, "maxCharacters": max_chars})
             if text.strip():
                 return text
         except Exception:

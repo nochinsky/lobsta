@@ -3,6 +3,15 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); before 1.0,
 minor versions may change the config format (old formats keep loading where possible).
 
+## 0.5.1 — 2026-12-06
+
+### Fixed
+- An Exa key whose account has no credits (Exa's HTTP 402) was rejected in setup as not working,
+  and setup kept asking for it. Setup now says the key is valid but the account has no credits,
+  and saves it; until the account has credits, searches fall back to Exa's free tier.
+- Setup now reads the context length and image support from llama.cpp in router mode (several
+  models behind one server; the model's own `--ctx-size`) and from OpenRouter-style model lists.
+
 ## 0.5.0 — 2026-12-06
 
 ### Changed
