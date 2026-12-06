@@ -314,6 +314,28 @@ def pair_now(tg, access, bot_name: str) -> bool:
     return False
 
 
+def setup_exa(home: Path) -> bool:
+    """Ask for an optional Exa key, check it with one search and save it as LOBSTA_HOME/exa-key."""
+    from lobsta.tools.web import exa
+    print("  lobsta searches the web with Exa. Without a key it uses Exa's free tier, which is rate-limited")
+    print("  (searches fail with HTTP 429 at busy times). A free key avoids that: https://dashboard.exa.ai/api-keys")
+    while True:
+        key = ask_secret("  Exa API key (Enter to skip): ")
+        if not key:
+            print("  Skipped: searching with the free tier.")
+            return False
+        try:
+            exa("web_search_exa", {"query": "python.org", "numResults": 1}, key, timeout=20)
+        except Exception as e:
+            print(f"  {BAD} that key didn't work: {str(e).splitlines()[0]}", file=sys.stderr)
+            if not sys.stdin.isatty():
+                return False
+            continue
+        write_atomic(home / cfgmod.EXA_KEY, f"# Exa API key for lobsta's web search. Private.\n{key}\n", 0o600)
+        print(f"  {OK} key works")
+        return True
+
+
 def run(args) -> int:
     """`lobsta setup`."""
     from lobsta.access import Access
@@ -327,8 +349,8 @@ def run(args) -> int:
     print(f"🦞 lobsta setup — everything is saved in {home}\n")
 
     if config_file.exists() and not args.yes:
-        what = choose("Already configured. What now", ["add a model", "start over (keeps the token, pairing and chats)",
-                                                       "nothing"], 3)
+        what = choose("Already configured. What now", ["add a model", "add an Exa key (web search without rate limits)",
+                                                       "start over (keeps the token, pairing and chats)", "nothing"], 4)
         if what == 0:
             taken = tomllib.loads(config_file.read_text(encoding="utf-8")).get("models", {})
             section = setup_model(args, home, taken)
@@ -338,12 +360,16 @@ def run(args) -> int:
                 cfgmod.load(home)
                 print("Added. Restart lobsta to use it (/model in Telegram).")
             return 0
-        if what == 2:
+        if what == 1:
+            if setup_exa(home):
+                print("Saved. Restart lobsta to use it.")
+            return 0
+        if what == 3:
             return 0
         config_file.replace(home / "config.toml.bak")
         print(f"(old config saved as {home / 'config.toml.bak'})\n")
 
-    print("1/3 Telegram")
+    print("1/4 Telegram")
     token_file = home / "telegram-token"
     bot_name = None
     if token_file.exists():
@@ -378,11 +404,19 @@ def run(args) -> int:
 
     search = args.search or "exa"
     if not config_file.exists():
-        print("\n2/3 Model")
+        print("\n2/4 Model")
         section = setup_model(args, home)
         if not section:
             print("No model configured; run lobsta setup again when your model server is ready.", file=sys.stderr)
             return 1
+        if search == "exa":
+            print("\n3/4 Web search (Exa)")
+            if (home / cfgmod.EXA_KEY).exists():
+                print(f"  {OK} key already saved")
+            elif args.yes or not sys.stdin.isatty():
+                print("  free tier (add a free key later with: lobsta setup)")
+            else:
+                setup_exa(home)
         from lobsta.config import Sandbox
         from lobsta.tools import sandbox
         box = sandbox.get(Sandbox())
@@ -395,7 +429,7 @@ def run(args) -> int:
             "[sandbox]", f"enabled = {toml_value(usable)}", ""]), 0o600)
         cfgmod.load(home)
 
-        print("\n3/3 Python sandbox (Podman)")
+        print("\n4/4 Python sandbox (Podman)")
         if not usable:
             print(f"  {WARN} {problem}\n  Without a sandbox, lobsta uses a simple calculator instead of Python.")
         elif problem:
@@ -410,8 +444,7 @@ def run(args) -> int:
         else:
             print(f"  {OK} sandbox ready")
 
-    print("\nDone." + (" Web search uses Exa: free, no key." if search == "exa" else "")
-          + " Change settings with `lobsta config`; add models with `lobsta setup`.")
+    print("\nDone. Change settings with `lobsta config`; add models or an Exa key with `lobsta setup`.")
     if args.starting:
         return 0
     print("Start lobsta with:  lobsta")

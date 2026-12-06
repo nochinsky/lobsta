@@ -17,7 +17,7 @@
 
 | Tool | Reach |
 |---|---|
-| Web search, page reading | The search provider, and public web pages. Not your computer or local network |
+| Web search, page reading | Exa, and public web pages. Not your computer or local network |
 | Python | Its own container, which sees only that conversation's files, plus the internet |
 | Sending files | Files from that conversation, to the same chat |
 
@@ -40,8 +40,7 @@ answers based on pages you don't trust.
 
 - **Telegram** carries every message and file exchanged with the bot. Bot chats are not
   end-to-end encrypted.
-- **The search provider** (Exa by default) sees search queries and, with Exa, the pages the
-  model reads.
+- **Exa**, the search provider, sees search queries and the pages the model reads.
 - **Your model provider**, only if you use a cloud API. With a local server, conversations
   stay on your computer.
 - **PyPI** (pypi.org), once a day: lobsta asks for its latest version number, to tell you

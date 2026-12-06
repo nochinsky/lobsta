@@ -142,9 +142,25 @@ class Configuration(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             with self.assertRaises(ConfigError):
                 load(Path(d))
-            write_config(Path(d), '[models.a]\nbase_url = "http://x"\nmodel = "m"\n[search]\nprovider = "brave"\n')
-            with self.assertRaisesRegex(ConfigError, "brave_api_key"):
+            write_config(Path(d), '[models.a]\nbase_url = "http://x"\nmodel = "m"\n[search]\nprovider = "bing"\n')
+            with self.assertRaisesRegex(ConfigError, "exa or none"):
                 load(Path(d))
+
+    def test_search_old_providers_and_key_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            # before 0.5: brave and searxng; they now load as Exa, their settings ignored
+            write_config(home, '[models.a]\nbase_url = "http://x"\nmodel = "m"\n'
+                               '[search]\nprovider = "brave"\nbrave_api_key = "bk"\nsearxng_url = "http://s"\n')
+            c = load(home)
+            self.assertEqual((c.search.provider, c.search.exa_api_key), ("exa", ""))
+            self.assertNotIn("bk", c.secrets())
+            (home / "exa-key").write_text("# Exa\nek-123\n")   # written by lobsta setup, read by default
+            c = load(home)
+            self.assertEqual(c.search.exa_api_key, "ek-123")
+            self.assertIn("ek-123", c.secrets())
+            write_config(home, '[models.a]\nbase_url = "http://x"\nmodel = "m"\n[search]\nexa_api_key = "inline"\n')
+            self.assertEqual(load(home).search.exa_api_key, "inline")
 
     def test_setup_writes_loadable_sections(self):
         from lobsta.setup import model_section, toml_key
@@ -236,17 +252,21 @@ class ToolSet(unittest.TestCase):
         self.assertEqual(list(tools.build(self.config(False, "none"))), ["calc"])
 
 
-class FakeSearch(BaseHTTPRequestHandler):
-    def do_GET(self):
-        if self.path.startswith("/brave"):
-            assert self.headers["X-Subscription-Token"] == "bk"
-            body = {"web": {"results": [{"title": "Brave hit", "url": "https://b.example", "age": "1 day ago",
-                                         "description": "about <strong>it</strong>"}]}}
-        else:
-            assert "format=json" in self.path
-            body = {"results": [{"title": "Searx hit", "url": "https://s.example", "content": "snippet"}]}
-        data = json.dumps(body).encode()
+class FakeExa(BaseHTTPRequestHandler):
+    seen: list = []
+
+    def do_POST(self):
+        call = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        FakeExa.seen.append((self.path, self.headers.get("x-api-key"), call["params"]))
+        if self.headers.get("x-api-key") == "busy" or (not self.headers.get("x-api-key") and "busy" in self.path):
+            self.send_response(429)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        data = ("data: " + json.dumps({"jsonrpc": "2.0", "id": 1, "result": {
+            "content": [{"type": "text", "text": "Title: hit\nURL: https://e.example"}]}}) + "\n\n").encode()
         self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -256,22 +276,54 @@ class FakeSearch(BaseHTTPRequestHandler):
 
 
 class SearchProviders(unittest.TestCase):
-    def test_brave_and_searxng(self):
+    def setUp(self):
+        from unittest import mock
         from lobsta.tools import web
-        server = ThreadingHTTPServer(("127.0.0.1", 0), FakeSearch)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        base = f"http://127.0.0.1:{server.server_port}"
-        old = web.BRAVE_SEARCH
-        try:
-            web.BRAVE_SEARCH = f"{base}/brave"
-            brave = web.brave_search("q", 3, "bk")
-            self.assertIn("Title: Brave hit\nURL: https://b.example\nPublished: 1 day ago\nHighlights: about it", brave)
-            searx = web.searxng_search("q", 3, base)
-            self.assertIn("Title: Searx hit\nURL: https://s.example\nHighlights: snippet", searx)
-        finally:
-            web.BRAVE_SEARCH = old
-            server.shutdown()
-            server.server_close()
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), FakeExa)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.base = f"http://127.0.0.1:{self.server.server_port}/mcp"
+        patch = mock.patch.object(web, "EXA_MCP", self.base)
+        patch.start()
+        self.addCleanup(patch.stop)
+        FakeExa.seen = []
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def test_exa_key_goes_in_a_header_not_the_url(self):
+        from lobsta.tools import web
+        self.assertIn("Title: hit", web.exa("web_search_exa", {"query": "q", "numResults": 3}, "secret-key"))
+        path, key, params = FakeExa.seen[0]
+        self.assertEqual((path, key), ("/mcp?tools=web_search_exa", "secret-key"))
+        self.assertEqual(params, {"name": "web_search_exa", "arguments": {"query": "q", "numResults": 3}})
+        web.exa("web_search_exa", {"query": "q"})
+        self.assertIsNone(FakeExa.seen[1][1])
+
+    def test_rate_limit_hint_only_without_a_key(self):
+        from lobsta.tools import web
+        with self.assertRaisesRegex(RuntimeError, "HTTP 429.*lobsta setup"):
+            web.exa("busy", {})
+        with self.assertRaisesRegex(RuntimeError, r"HTTP 429 \(rate limit\)$"):
+            web.exa("web_search_exa", {}, "busy")
+
+    def test_setup_saves_a_working_key(self):
+        import io
+        from unittest import mock
+        from lobsta.setup import setup_exa
+        with tempfile.TemporaryDirectory() as d, mock.patch("sys.stdout", new_callable=io.StringIO), \
+                mock.patch("sys.stderr", new_callable=io.StringIO):
+            home = Path(d)
+            with mock.patch("sys.stdin", io.StringIO("busy\n")):   # rejected: nothing saved
+                self.assertFalse(setup_exa(home))
+            self.assertFalse((home / "exa-key").exists())
+            with mock.patch("sys.stdin", io.StringIO("\n")):       # skipped
+                self.assertFalse(setup_exa(home))
+            with mock.patch("sys.stdin", io.StringIO("good-key\n")):
+                self.assertTrue(setup_exa(home))
+            self.assertEqual((home / "exa-key").stat().st_mode & 0o777, 0o600)
+            write_config(home, '[models.a]\nbase_url = "http://x"\nmodel = "m"\n')
+            self.assertEqual(load(home).search.exa_api_key, "good-key")
 
     def test_fetch_refuses_local_and_private_addresses(self):
         from lobsta.tools import web

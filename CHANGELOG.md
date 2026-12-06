@@ -3,6 +3,17 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); before 1.0,
 minor versions may change the config format (old formats keep loading where possible).
 
+## 0.5.0 — 2026-12-06
+
+### Changed
+- **Web search is Exa only.** Brave and SearXNG are gone: Exa scores at the top of independent
+  search benchmarks, Brave no longer has a free tier, and SearXNG is often blocked by the
+  engines it queries (and then reports "no results"). Configs that name them now use Exa.
+- Setup asks for an optional Exa key (step 3/4), checks it with one search and saves it as
+  `exa-key`. Without one, Exa's free tier is used, which is rate-limited. Already set up:
+  `lobsta setup` → "add an Exa key".
+- The Exa key is sent in a header instead of the URL.
+
 ## 0.4.0 — 2026-12-06
 
 ### Fixed

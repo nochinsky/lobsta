@@ -15,7 +15,7 @@
 | `lobsta/access.py` | `allowed-users` file and one-time pairing codes |
 | `lobsta/telegram.py` | Bot API client (JSON + multipart uploads), rich messages, Markdown → Telegram HTML (fallback) |
 | `lobsta/evals.py` | `lobsta eval`: smoke test on realistic cases (`data/evals.toml`): tool choice and answers |
-| `lobsta/tools/` | `web` (web_search, fetch: Exa, Brave, SearXNG), `sandbox` (python, send_file), `calc` |
+| `lobsta/tools/` | `web` (web_search, fetch: Exa), `sandbox` (python, send_file), `calc` |
 | `lobsta/data/` | Sandbox `Containerfile`, `config.example.toml`, `evals.toml` |
 
 ## Running
@@ -124,9 +124,11 @@ process (state lives in files). Setup pulls the published image
 
 ## Search
 
-`web_search` uses Exa's free MCP endpoint by default (no key; an API key raises limits), or the
-Brave Search API, or your own SearXNG. With Exa, `fetch` reads pages through Exa (handles
-JavaScript pages and PDFs; sites see Exa, not you); otherwise, and when Exa can't read a page,
+`web_search` uses Exa's MCP endpoint: free without a key (rate-limited), a free key (sent in the
+`x-api-key` header) lifts the limits. Exa ranks at the top of independent search benchmarks and
+returns short highlights, which keeps a local model's context small; `fetch` reads whole pages
+when highlights aren't enough, through Exa (handles JavaScript pages and PDFs; sites see Exa,
+not you). Only one provider is supported, on purpose. When Exa can't read a page,
 it downloads the page directly, from public addresses only (also after redirects): a page the
 model read must not steer it to services on this machine or the local network.
 

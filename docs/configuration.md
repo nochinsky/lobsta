@@ -6,6 +6,7 @@ Everything lobsta keeps is in one folder, `~/.lobsta` (set `LOBSTA_HOME` to use 
 |---|---|
 | `config.toml` | Settings: models, search, sandbox |
 | `telegram-token` | The bot token. Private |
+| `exa-key` | Exa API key, if you added one. Private |
 | `allowed-users` | Telegram accounts allowed to use the bot (written by pairing) |
 | `system.md` | Optional: your own system prompt, replacing the built-in one |
 | `chats/` | Conversations, one folder each, with the files sent and made in them |
@@ -33,10 +34,8 @@ One `[models.NAME]` section per model; see [Models and servers](models.md).
 
 | Setting | Default | |
 |---|---|---|
-| `provider` | `"exa"` | `exa` (free, no key), `brave`, `searxng` or `none` |
-| `exa_api_key` | | Optional, for higher Exa limits |
-| `brave_api_key` | | Needed for `brave` ([Brave Search API](https://brave.com/search/api/)) |
-| `searxng_url` | | Your SearXNG instance, with JSON output enabled |
+| `provider` | `"exa"` | `exa` or `none` (no web search) |
+| `exa_api_key` | the `exa-key` file | Optional. Without it Exa's free tier is used, which is rate-limited. `lobsta setup` → "add an Exa key" saves one |
 
 Keys can also be given as `…_file` or `…_env`, like model API keys.
 

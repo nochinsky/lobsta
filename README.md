@@ -36,9 +36,9 @@ Setup walks you through:
 2. **Model.** Pick one of the model servers running on your computer, or type the address of one
    ([details](https://github.com/nochinsky/lobsta/blob/main/docs/models.md)). lobsta asks the
    server for the context length and whether the model reads images.
-3. **Python sandbox.** lobsta downloads it (~1 GB, once) if Podman is installed.
-
-Web search works without an account or key (Exa); `lobsta config` changes it.
+3. **Web search.** lobsta searches with [Exa](https://exa.ai). It works without a key, but the
+   free tier is rate-limited; paste a free key from Exa to avoid that, or press Enter to skip.
+4. **Python sandbox.** lobsta downloads it (~1 GB, once) if Podman is installed.
 
 lobsta runs while its terminal window is open. To keep it running after closing the window,
 start it in `tmux`.

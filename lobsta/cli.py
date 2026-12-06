@@ -87,7 +87,9 @@ def cmd_run(args) -> int:
         else:
             reason = "wants an API key" if state == "key" else "not reachable yet — lobsta will use it once it's up"
             print(f"  model     {WARN} {m.name} ({m.base_url}): {reason}")
-    print(f"  search    {config.search.provider}")
+    s = config.search
+    print("  search    " + ("off" if s.provider == "none" else "Exa (your key)" if s.exa_api_key
+                            else f"Exa free tier {WARN} rate-limited; a free key avoids that: lobsta setup"))
     sandbox_ok = False
     if config.sandbox.enabled:
         problem = sandbox.get(config.sandbox).check()
@@ -161,9 +163,10 @@ def cmd_doctor(args) -> int:
     if config.search.provider != "none":
         try:
             sample = web.tools(config)[0].run({"query": "python.org", "num_results": 1}, None)
-            line(True, f"search ({config.search.provider})", f"{len(sample)} characters for a test query")
+            line(True, "search", f"Exa {'(your key)' if config.search.exa_api_key else 'free tier'}: "
+                 f"{len(sample)} characters for a test query")
         except Exception as e:
-            line(False, f"search ({config.search.provider})", str(e))
+            line(False, "search", str(e))
     if config.sandbox.enabled:
         problem = sandbox.get(config.sandbox).check()
         line(not problem, "sandbox", problem or f"{config.sandbox.image} ready (Podman)")

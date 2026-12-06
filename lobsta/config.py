@@ -45,12 +45,13 @@ class Sandbox:
     idle_minutes: int = 15
 
 
+EXA_KEY = "exa-key"   # in LOBSTA_HOME; lobsta setup writes it
+
+
 @dataclass
 class Search:
-    provider: str = "exa"      # exa | brave | searxng | none
-    exa_api_key: str = ""      # optional for exa (higher limits)
-    brave_api_key: str = ""
-    searxng_url: str = ""
+    provider: str = "exa"      # exa | none
+    exa_api_key: str = ""      # optional: without it Exa's free tier is rate-limited
 
 
 @dataclass
@@ -67,8 +68,7 @@ class Config:
         return next(iter(self.models.values()))
 
     def secrets(self) -> list[str]:
-        s = self.search
-        return [x for x in [self.telegram_token, s.exa_api_key, s.brave_api_key,
+        return [x for x in [self.telegram_token, self.search.exa_api_key,
                             *(m.api_key for m in self.models.values())] if x]
 
 
@@ -135,15 +135,12 @@ def load(home: Path = HOME) -> Config:
     sb = raw.get("sandbox", {})
     sandbox = Sandbox(**{k: v for k, v in sb.items() if k in Sandbox.__dataclass_fields__})
     s = raw.get("search", {})
-    search = Search(provider=s.get("provider", "exa"),
-                    exa_api_key=_secret(s, "exa_api_key", home, "[search]"),
-                    brave_api_key=_secret(s, "brave_api_key", home, "[search]"),
-                    searxng_url=str(s.get("searxng_url", "")).rstrip("/"))
-    if search.provider not in ("exa", "brave", "searxng", "none"):
-        raise ConfigError(f"[search] provider must be exa, brave, searxng or none (got {search.provider!r})")
-    if search.provider == "brave" and not search.brave_api_key:
-        raise ConfigError("[search] provider brave needs brave_api_key (or brave_api_key_file)")
-    if search.provider == "searxng" and not search.searxng_url:
-        raise ConfigError("[search] provider searxng needs searxng_url")
+    # Before 0.5 there were also brave and searxng; such configs now use Exa (their keys are ignored).
+    provider = {"brave": "exa", "searxng": "exa"}.get(s.get("provider", "exa"), s.get("provider", "exa"))
+    if provider not in ("exa", "none"):
+        raise ConfigError(f"[search] provider must be exa or none (got {provider!r})")
+    exa_key = _secret(s, "exa_api_key", home, "[search]") or \
+        (read_secret(EXA_KEY, home) if (home / EXA_KEY).exists() else "")
+    search = Search(provider=provider, exa_api_key=exa_key)
     return Config(home=home, telegram_token=token, models=models, sandbox=sandbox, search=search,
                   max_steps=int(raw.get("agent", {}).get("max_steps", 20)))

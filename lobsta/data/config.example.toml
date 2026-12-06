@@ -30,10 +30,8 @@ timeout = 900                          # seconds per request (includes loading a
 
 # ---- Web search and page reading ----
 [search]
-provider = "exa"                       # exa (free, no key) | brave | searxng | none
-# exa_api_key_file = "exa-key"         # optional: higher Exa limits
-# brave_api_key = "..."                # provider = "brave" (https://brave.com/search/api/)
-# searxng_url = "http://127.0.0.1:8888"   # provider = "searxng" (JSON output must be enabled)
+provider = "exa"                       # exa | none
+# exa_api_key_file = "exa-key"         # the default; without a key Exa's free tier is rate-limited
 
 # ---- Sandbox: the python tool runs in a rootless Podman container per conversation (with internet) ----
 [sandbox]
