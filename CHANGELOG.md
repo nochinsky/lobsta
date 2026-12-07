@@ -3,6 +3,14 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); before 1.0,
 minor versions may change the config format (old formats keep loading where possible).
 
+## 0.5.9 — 2026-12-07
+
+### Changed
+- While lobsta works, Telegram shows only "Thinking" and a timer, then the whole answer. Text
+  the model wrote before using a tool (often a bold line like "Nice — first results…") flashed
+  in the preview and vanished, because it can't be told from the answer until the step ends.
+  A stopped answer now always says "Stopped.".
+
 ## 0.5.8 — 2026-12-07
 
 ### Fixed
