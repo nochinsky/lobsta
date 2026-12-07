@@ -3,6 +3,17 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); before 1.0,
 minor versions may change the config format (old formats keep loading where possible).
 
+## 0.5.7 — 2026-12-07
+
+### Changed
+- **Plain and quiet.** While lobsta works, Telegram shows just "Thinking" and a timer until the
+  answer starts: no list of steps, no line of the model's thinking.
+- No emoji from lobsta, in Telegram or the terminal. A message sent while lobsta is answering
+  no longer gets a reaction (reactions can only be emoji); it is still answered next.
+- The terminal (startup, `lobsta doctor`, `lobsta setup`) lists checks in aligned columns
+  marked ok, warn or fail, coloured in a terminal (`NO_COLOR` turns colour off). The log line
+  for each answer names the tools used: `python ×2, web_search`.
+
 ## 0.5.6 — 2026-12-07
 
 ### Changed
