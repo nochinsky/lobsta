@@ -50,10 +50,11 @@ sent to it, with a clear reply, until it is up. Keep it running with `tmux`/`scr
    is reached, when it is asked to summarize. An identical call repeated in the same turn is
    not re-run; the model is told to use the earlier result.
 6. Model replies are streamed (`stream: true`; `llm.Stream` rebuilds text, reasoning and tool
-   calls from the chunks). A `Draft` shows them with `sendRichMessageDraft`, Telegram's
-   streaming preview, about once a second. Until text arrives it shows Telegram's animated
-   thinking block with a timer, and nothing else.
-   Its Stop button sends `stopped_message_generation`, handled like `/stop`. The answer is then
+   calls from the chunks), so a long think never hits a read timeout and `/stop` closes the
+   stream at once. Meanwhile a `Draft` shows Telegram's animated thinking block with a timer
+   (`sendRichMessageDraft`, Telegram's streaming preview), and nothing else: text the model
+   writes before a tool call can't be told from the answer until its step ends, so no text is
+   shown until the answer is finished. Its Stop button sends `stopped_message_generation`, handled like `/stop`. The answer is then
    sent with `sendRichMessage` (Markdown with headings, tables and math, up to 32,768
    characters), falling back to HTML if Telegram refuses it. A network error or rate limit is
    retried for about a minute instead, so a finished answer isn't lost to a short outage.

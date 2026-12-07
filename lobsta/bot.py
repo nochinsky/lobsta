@@ -16,7 +16,7 @@ from lobsta import __version__, agent, llm, tools as toolbox, update as release
 from lobsta.access import Access
 from lobsta.config import Config
 from lobsta.store import Chat
-from lobsta.telegram import RICH_LIMIT, Telegram, TelegramError
+from lobsta.telegram import Telegram, TelegramError
 from lobsta.tools import sandbox
 
 log = logging.getLogger("lobsta")
@@ -36,60 +36,44 @@ Send text, photos or files.{extra}
 
 
 class Draft(threading.Thread):
-    """The answer as it's being written, shown with Telegram's streaming preview
-    (sendRichMessageDraft), with a Stop button. Until text arrives it shows Telegram's animated
-    thinking block with a timer. A draft lasts 30 s, so it is resent while nothing changes. If
-    Telegram refuses drafts, falls back to "typing…"."""
-    INTERVAL, TICK, REFRESH = 1.0, 2.0, 20.0
+    """While lobsta works: Telegram's animated thinking block with a timer, as a streaming
+    preview (sendRichMessageDraft) with a Stop button. Nothing of the answer is shown until it is
+    finished: text the model writes before a tool call can't be told from the answer until the
+    step ends. A draft lasts 30 s, so it is resent as the clock moves. If Telegram refuses
+    drafts, falls back to "typing…"."""
+    TICK = 2.0
 
     def __init__(self, tg, chat_id: int):
         super().__init__(daemon=True, name=f"draft-{chat_id}")
         self.tg, self.chat_id = tg, chat_id
         self.id = random.randint(1, 2**31 - 1)
-        self.text = ""
         self.started = time.monotonic()
         self.works, self.shown = True, False
         self.done = threading.Event()
-        self.changed = threading.Event()
-
-    def stream(self, kind: str, text: str):
-        """Called from the agent while the model writes: the answer so far, or its thinking (a
-        new step: text written before a tool call is replaced by the thinking block again)."""
-        new = text if kind == "text" else ""
-        if new != self.text:
-            self.text = new
-            self.changed.set()
 
     def markdown(self) -> str:
-        if self.text:
-            return self.text[-RICH_LIMIT:]
         seconds = int(time.monotonic() - self.started)
         clock = f"{seconds // 60}m {seconds % 60}s" if seconds >= 60 else f"{seconds}s"
         return f"<tg-thinking>Thinking · {clock}</tg-thinking>"
 
     def run(self):
-        last = 0.0
         while not self.done.is_set():
             if not self.works:
                 self.tg.quiet("sendChatAction", chat_id=self.chat_id, action="typing")
                 self.done.wait(4.5)
                 continue
-            idle = time.monotonic() - last
-            if self.changed.is_set() or idle > self.REFRESH or (not self.text and idle > self.TICK):   # the clock moves
-                self.changed.clear()
-                last = time.monotonic()
-                try:
-                    self.tg.call("sendRichMessageDraft", chat_id=self.chat_id, draft_id=self.id,
-                                 rich_message={"markdown": self.markdown()}, can_stop=True)
-                    self.shown = True
-                except TelegramError as e:
-                    if e.retry_after:
-                        self.done.wait(e.retry_after)
-                    elif not self.shown:   # later failures pass (a half-written answer may not parse)
-                        log.info("Telegram refused a streaming preview (%s); showing typing… instead", e)
-                        self.works = False
-                        continue
-            self.done.wait(self.INTERVAL)
+            try:
+                self.tg.call("sendRichMessageDraft", chat_id=self.chat_id, draft_id=self.id,
+                             rich_message={"markdown": self.markdown()}, can_stop=True)
+                self.shown = True
+            except TelegramError as e:
+                if e.retry_after:
+                    self.done.wait(e.retry_after)
+                elif not self.shown:   # a later failure passes: the next tick tries again
+                    log.info("Telegram refused a streaming preview (%s); showing typing… instead", e)
+                    self.works = False
+                    continue
+            self.done.wait(self.TICK)
 
     def finish(self):
         """Before the answer is sent: no draft may arrive after it (it would linger for 30 s)."""
@@ -201,11 +185,10 @@ class Worker(threading.Thread):
         begin = time.time()
         outcome, rich = "answered", True
         try:
-            answer = agent.run(self.bot.config, model, conv, self.bot.tools, turn, self.request, draft.stream)
+            answer = agent.run(self.bot.config, model, conv, self.bot.tools, turn, self.request)
             reply = answer or "(empty answer — try again, or /new)"
         except llm.Cancelled:
-            # keep what was already written: the draft vanishes once a message is sent
-            reply, outcome = (f"{draft.text}\n\n_(stopped)_" if draft.text else "Stopped."), "stopped"
+            reply, outcome = "Stopped.", "stopped"
         except llm.Unreachable:
             reply, outcome, rich = (f"Can't reach the model server for {model.name} ({model.base_url}). Is it running? "
                                     "Send your message again when it is."), "model server unreachable", False

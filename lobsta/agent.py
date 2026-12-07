@@ -247,8 +247,10 @@ def compact(model: Model, conv: Conversation, request_box: list) -> bool:
 
 def run(config: Config, model: Model, conv: Conversation, tools: dict, turn: toolbox.Turn,
         request_box: list, stream: Callable[[str, str], None] | None = None) -> str:
-    """Process the conversation's latest user message; returns the final answer text. With
-    stream, model replies are streamed to it as they're written (see llm.Stream)."""
+    """Process the conversation's latest user message; returns the final answer text. Replies
+    are always streamed (no read timeout while the model thinks); stream gets them as they're
+    written (see llm.Stream)."""
+    stream = stream or (lambda kind, text: None)
     schemas = [t.schema() for t in tools.values()]
     sent = time.strftime("%H:%M %Z")
     compact(model, conv, request_box)

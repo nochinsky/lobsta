@@ -175,17 +175,13 @@ class BotFlow(unittest.TestCase):
         self.assertIn("sendChatAction", [m for m, _ in tg.calls])
         self.assertNotIn("sendMessage", [m for m, _ in tg.calls])
 
-    def test_draft_shows_thinking_until_text(self):
+    def test_draft_shows_only_thinking(self):
         from lobsta.bot import Draft
         draft = Draft(FakeTelegram(), USER)
         self.assertEqual(draft.markdown(), "<tg-thinking>Thinking · 0s</tg-thinking>")
-        draft.stream("thinking", "Plan: search first")   # the model's thinking is not shown
         draft.started -= 75
         self.assertEqual(draft.markdown(), "<tg-thinking>Thinking · 1m 15s</tg-thinking>")
-        draft.stream("text", "Let me check.")   # the answer replaces it
-        self.assertEqual(draft.markdown(), "Let me check.")
-        draft.stream("thinking", "It says $1")   # a new step after a tool call: thinking again
-        self.assertEqual(draft.markdown(), "<tg-thinking>Thinking · 1m 15s</tg-thinking>")
+        self.assertFalse(hasattr(draft, "stream"), "the answer is not shown while it is written")
 
     def test_model_buttons(self):
         self.pair()

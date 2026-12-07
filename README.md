@@ -45,10 +45,10 @@ start it in `tmux`.
 
 ## Use
 
-Write to the bot as you would to any assistant: answers appear as they're written, with
-headings, tables and math. Keep your Telegram app up to date to see them that way. Until the
-answer starts you see "Thinking" and a timer. A message sent meanwhile is answered next. You can
-send photos and files too.
+Write to the bot as you would to any assistant: answers come with headings, tables and math.
+Keep your Telegram app up to date to see them that way. While it works you see "Thinking" and a
+timer, then the whole answer. A message sent meanwhile is answered next. You can send photos and
+files too.
 Research questions ("compare…", "find out…") take a minute or two: it searches several sources
 and cites them.
 
