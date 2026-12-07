@@ -184,7 +184,7 @@ def cmd_eval(args) -> int:
     from lobsta import evals
     config = cfgmod.load(args.home)
     only = [s.strip() for s in args.only.split(",")] if args.only else None
-    return evals.run(config, args.model, only)
+    return evals.run(config, args.model, only, args.runs)
 
 
 def cmd_config(args) -> int:
@@ -242,6 +242,7 @@ def main(argv: list[str] | None = None) -> int:
     e = sub.add_parser("eval", help="check that a model works with lobsta")
     e.add_argument("--model", help="model name from config.toml (default: the first)")
     e.add_argument("--only", help="comma-separated case names")
+    e.add_argument("--runs", type=int, default=1, help="runs per case (3 tells a solid pass from a lucky one)")
     c = sub.add_parser("config", help="open config.toml in your editor")
     c.add_argument("--path", action="store_true", help="only print its path")
     b = sub.add_parser("sandbox", help="build the sandbox image, or remove its containers")

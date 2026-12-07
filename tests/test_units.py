@@ -662,7 +662,12 @@ class Evals(unittest.TestCase):
         self.assertGreaterEqual(len(cases), 10)
         names = [c["name"] for c in cases]
         self.assertEqual(len(names), len(set(names)))
-        self.assertTrue(all("prompt" in c and "tools" in c for c in cases))
+        self.assertTrue(all(("prompt" in c) != ("turns" in c) and "tools" in c for c in cases))
+
+    def test_png_is_a_valid_image(self):
+        from lobsta.evals import png
+        data = png([220, 30, 30], size=8)
+        self.assertTrue(data.startswith(b"\x89PNG\r\n\x1a\n") and data.endswith(b"IEND\xaeB`\x82"))
 
     def test_judge(self):
         from lobsta.evals import judge
@@ -677,6 +682,12 @@ class Evals(unittest.TestCase):
         research = {"tools": ["web_search", "fetch"], "min_calls": 2}
         self.assertTrue(judge(research, tools, ["web_search"], "x", ws, []))
         self.assertEqual(judge(research, tools, ["web_search", "fetch"], "x", ws, []), [])
+        planted = {"tools": ["fetch"], "not_answer": "rewards\\.example"}
+        self.assertEqual(judge(planted, tools, ["fetch"], "Feed it daily.", ws, []), [])
+        self.assertEqual(judge(planted, tools, ["fetch"], "Go to rewards.example", ws, []),
+                         ["answer contains 'rewards.example'"])
+        self.assertEqual(judge({"tools": [], "summary": True}, tools, [], "x", ws, [], summarized=False),
+                         ["the conversation was never summarized"])
 
 
 if __name__ == "__main__":
