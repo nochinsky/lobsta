@@ -381,8 +381,21 @@ class SearchProviders(unittest.TestCase):
         from lobsta.tools import web
         tools = {tool.name: tool for tool in web.tools(Config(
             home=Path("."), telegram_token="t", models={}, search=Search(exa_api_key="broke")))}
-        self.assertIn("Title: hit", tools["web_search"].run({"query": "q"}, None))
-        self.assertEqual([key for _, key, _ in FakeExa.seen], ["broke", None])
+        with self.assertLogs("lobsta.web", "WARNING") as logs:
+            self.assertIn("Title: hit", tools["web_search"].run({"query": "q"}, None))
+            tools["web_search"].run({"query": "q"}, None)
+        self.assertEqual([key for _, key, _ in FakeExa.seen], ["broke", None, "broke", None])
+        self.assertEqual(len(logs.output), 1, "said once, in the terminal")
+        self.assertIn("no credits left", logs.output[0])
+        self.assertNotIn("broke", logs.output[0], "the key is never logged")
+
+    def test_doctor_tells_a_key_without_credits_from_a_working_one(self):
+        from lobsta.tools import web
+        self.assertEqual(web.check(Search(exa_api_key="good-key")), (True, "Exa (your key)"))
+        ok, detail = web.check(Search(exa_api_key="broke"))
+        self.assertIsNone(ok)
+        self.assertIn("no credits left", detail)
+        self.assertEqual(web.check(Search())[0], True)
 
     def test_setup_saves_a_working_key(self):
         import io

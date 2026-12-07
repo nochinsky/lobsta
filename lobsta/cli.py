@@ -164,9 +164,8 @@ def cmd_doctor(args) -> int:
             line(False, "model", f"{m.name}: {m.base_url} not reachable: {network_hint(m.base_url)}")
     if config.search.provider != "none":
         try:
-            sample = web.tools(config)[0].run({"query": "python.org", "num_results": 1}, None)
-            line(True, "search", f"Exa {'(your key)' if config.search.exa_api_key else 'free tier'}: "
-                 f"{len(sample)} characters for a test query")
+            ok, detail = web.check(config.search)
+            line(ok, "search", detail)
         except Exception as e:
             line(False, "search", str(e))
     if config.sandbox.enabled:

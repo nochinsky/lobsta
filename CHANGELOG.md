@@ -3,6 +3,13 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); before 1.0,
 minor versions may change the config format (old formats keep loading where possible).
 
+## 0.6.1 — 2026-12-07
+
+### Fixed
+- `lobsta doctor` said "Exa (your key)" even when the key had no credits left, because lobsta
+  quietly falls back to Exa's free tier then. It now says so, and so does the terminal, once,
+  the first time a search falls back.
+
 ## 0.6.0 — 2026-12-07
 
 After updating, run `lobsta sandbox build` once: Python needs the new sandbox image
