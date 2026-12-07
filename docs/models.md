@@ -155,16 +155,19 @@ For a cloud API, where you can't change the server, send the fields yourself:
 
 ## Check a model
 
-`lobsta eval` checks that a model works with lobsta. It sends 15 everyday requests (small talk,
-translation, a table, calculations, current events, research, charts, files) and checks that the
-model uses the right tool, or none, and gets the answer. It takes a few minutes (more with a lot
-of thinking) and doesn't touch your conversations. It is a quick check that everything works, not
-a measure of how smart the model is: a single failure can be chance, so run it again before worrying.
+`lobsta eval` checks that a model works with lobsta. It sends 23 everyday requests and short
+conversations (small talk, translation, a table, calculations, current events, research, charts,
+files, a follow-up, a photo, a long conversation that gets summarized, a link that fails, a page
+that tries to give the model orders) and checks that the model uses the right tool, or none, and
+gets the answer. It takes a few minutes (more with a lot of thinking) and doesn't touch your
+conversations. It is a quick check that everything works, not a measure of how smart the model
+is: answers vary between runs, so `--runs 3` tells a solid pass from a lucky one.
 
 ```sh
 lobsta eval                         # the default model
 lobsta eval --model qwen            # another model
 lobsta eval --only research,chart   # some cases only
+lobsta eval --runs 3                # each case three times
 ```
 
 The cases are in [`lobsta/data/evals.toml`](../lobsta/data/evals.toml); add your own. For

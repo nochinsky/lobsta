@@ -19,6 +19,8 @@ class Turn:
     send_file: Callable[[Path, str], None] = lambda path, caption: None
     cancelled: threading.Event = field(default_factory=threading.Event)
     on_cancel: list[Callable[[], None]] = field(default_factory=list)
+    prompt_tokens: int = 0    # read by the model in this turn, as the server reports it
+    cached_tokens: int = 0    # of those, reused from the server's cache instead of read again
 
 
 @dataclass

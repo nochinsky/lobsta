@@ -662,7 +662,7 @@ class Evals(unittest.TestCase):
         self.assertGreaterEqual(len(cases), 10)
         names = [c["name"] for c in cases]
         self.assertEqual(len(names), len(set(names)))
-        self.assertTrue(all(("prompt" in c) != ("turns" in c) and "tools" in c for c in cases))
+        self.assertTrue(all(("prompt" in c) != ("turns" in c) for c in cases))
 
     def test_png_is_a_valid_image(self):
         from lobsta.evals import png
@@ -682,6 +682,7 @@ class Evals(unittest.TestCase):
         research = {"tools": ["web_search", "fetch"], "min_calls": 2}
         self.assertTrue(judge(research, tools, ["web_search"], "x", ws, []))
         self.assertEqual(judge(research, tools, ["web_search", "fetch"], "x", ws, []), [])
+        self.assertEqual(judge({"answer": "4817"}, tools, ["python"], "It's 4817.", ws, []), [], "tools not checked")
         planted = {"tools": ["fetch"], "not_answer": "rewards\\.example"}
         self.assertEqual(judge(planted, tools, ["fetch"], "Feed it daily.", ws, []), [])
         self.assertEqual(judge(planted, tools, ["fetch"], "Go to rewards.example", ws, []),

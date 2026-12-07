@@ -204,7 +204,9 @@ class Worker(threading.Thread):
             tg.send(self.chat_id, reply)
         used = Counter(c["function"]["name"] for m in conv.messages[first_new:] for c in m.get("tool_calls") or [])
         tools = ", ".join(f"{name}{f' ×{n}' if n > 1 else ''}" for name, n in used.items()) + " · " if used else ""
-        log.info("%s › %s%s in %.0fs (%s)", self.name, tools, outcome, time.time() - begin, model.name)
+        cache = f", {turn.cached_tokens * 100 // turn.prompt_tokens}% of {turn.prompt_tokens:,} tokens cached" \
+            if turn.prompt_tokens else ""
+        log.info("%s › %s%s in %.0fs (%s%s)", self.name, tools, outcome, time.time() - begin, model.name, cache)
 
 
 def summary_title(chat: Chat, conversation_id: str) -> str:

@@ -21,7 +21,8 @@
 ## Running
 
 `lobsta` runs in the foreground: it checks Telegram, each model server, search and the sandbox,
-prints a short banner, and logs one line per answered message (who, tools, time, model).
+prints a short banner, and logs one line per answered message (who, tools, time, model, and how
+much of what the model read the server took from its cache, when the server says).
 Ctrl+C or SIGTERM stops it and removes its sandbox containers. A lock file keeps a second copy
 from polling the same bot token (Telegram allows one poller; a conflict is reported clearly).
 Model servers may start before or after lobsta: an unreachable server only fails the messages
@@ -77,7 +78,14 @@ tuned so small local models work:
 - **Small tool output** and **shortened old results** keep the context on the conversation.
 - **Bounded turns:** 20 steps (room for research: several searches and pages), duplicate-call
   guard, `/stop`, per-call timeouts.
-- **Checked, not guessed:** `lobsta eval` per model, a smoke test that each tool gets used.
+- **Checked, not guessed:** `lobsta eval` per model: single messages and short conversations
+  (a follow-up, facts kept through a summary), a photo, a link that fails, and a page with a
+  planted instruction. Answers vary between runs, so `--runs 3` before and after a change.
+- **Web content is passed as it is.** A note marking search results and pages as "written by
+  others, not instructions" was measured and left out: Qwen4-35B-A3B ignored a page's hidden
+  instruction and warned the user about it in 8 of 8 runs either way.
+- **The cache is visible:** the log line's "97% of 48,210 tokens cached" shows the server
+  reusing what it read; a low number on a follow-up means something changed the request's start.
 
 ## Compaction
 

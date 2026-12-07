@@ -261,6 +261,8 @@ def run(config: Config, model: Model, conv: Conversation, tools: dict, turn: too
         request = llm.Request()
         request_box[:] = [request]
         reply = llm.chat(model, messages(config, model, conv, tools, sent), schemas, request, stream)
+        turn.prompt_tokens += (reply.get("usage") or {}).get("prompt", 0)
+        turn.cached_tokens += (reply.get("usage") or {}).get("cached", 0)
         calls = reply.get("tool_calls") or []
         message = {"role": "assistant", "content": reply.get("content") or ""}
         if reply.get("reasoning_content"):

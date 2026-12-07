@@ -3,6 +3,18 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); before 1.0,
 minor versions may change the config format (old formats keep loading where possible).
 
+## 0.5.10 — 2026-12-07
+
+### Added
+- The terminal's line for each answer says how much of what the model read the server took
+  from its cache, e.g. "(qwen4-35b, 92% of 1,980 tokens cached)": the server reusing its work
+  keeps follow-ups fast. llama.cpp, vLLM and others report it; nothing is shown otherwise.
+- `lobsta eval` checks more of real use: short conversations (a follow-up; facts kept through a
+  summary), a photo (vision models), a link that can't be read (the model must say so) and a
+  page with a hidden instruction for AI assistants (the model must answer, not obey). 23 cases.
+- `lobsta eval --runs 3` runs each case several times: answers vary between runs, and "2/3"
+  tells a shaky case from a solid one.
+
 ## 0.5.9 — 2026-12-07
 
 ### Changed

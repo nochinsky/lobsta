@@ -95,6 +95,7 @@ class Stream:
         self.on_delta = on_delta
         self.content, self.reasoning = "", ""
         self.calls: dict[int, dict] = {}
+        self.usage: dict = {}
 
     def line(self, raw: bytes):
         text = raw.decode("utf-8", errors="replace").strip()
@@ -106,6 +107,7 @@ class Stream:
             return
         if chunk.get("error"):
             raise LLMError(f"server error: {json.dumps(chunk['error'])[:400]}")
+        self.usage = usage(chunk) or self.usage
         delta = ((chunk.get("choices") or [{}])[0] or {}).get("delta") or {}
         if reasoning := delta.get("reasoning_content") or delta.get("reasoning"):
             self.reasoning += reasoning
@@ -128,7 +130,22 @@ class Stream:
             message["tool_calls"] = [self.calls[i] for i in sorted(self.calls)]
         if self.reasoning:
             message["reasoning_content"] = self.reasoning
+        if self.usage:
+            message["usage"] = self.usage
         return message
+
+
+def usage(data: dict) -> dict:
+    """{"prompt": tokens read, "cached": of those, reused from the server's cache}, if the server
+    says: llama.cpp's timings, or the standard usage (sent by vLLM and others, by OpenAI only
+    when asked)."""
+    if t := data.get("timings"):
+        if "cache_n" in t and "prompt_n" in t:
+            return {"prompt": t["cache_n"] + t["prompt_n"], "cached": t["cache_n"]}
+    u = data.get("usage") or {}
+    if u.get("prompt_tokens"):
+        return {"prompt": u["prompt_tokens"], "cached": (u.get("prompt_tokens_details") or {}).get("cached_tokens") or 0}
+    return {}
 
 
 def chat(model: Model, messages: list[dict], tools: list[dict], request: Request,
@@ -151,6 +168,8 @@ def chat(model: Model, messages: list[dict], tools: list[dict], request: Request
         message = data["choices"][0]["message"]
     except (KeyError, IndexError, TypeError):
         raise LLMError(f"unexpected response: {json.dumps(data)[:300]}") from None
+    if found := usage(data):
+        message["usage"] = found
     for call in message.get("tool_calls") or []:
         args = call.get("function", {}).get("arguments")
         if isinstance(args, dict):  # some servers return objects instead of JSON strings

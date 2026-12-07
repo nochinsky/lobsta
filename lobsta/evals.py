@@ -45,7 +45,7 @@ def judge(case: dict, available: set[str], used: list[str], answer: str, workspa
             problems.append(f"used tools for a no-tool message ({', '.join(used)})")
     elif case.get("tools") and not expected:
         return ["skipped: none of its tools are enabled"]
-    elif not set(expected) & set(used):
+    elif case.get("tools") and not set(expected) & set(used):
         problems.append(f"expected {' or '.join(expected)}, used {', '.join(used) or 'nothing'}")
     if len(used) < case.get("min_calls", 0):
         problems.append(f"expected at least {case['min_calls']} tool calls, made {len(used)}")

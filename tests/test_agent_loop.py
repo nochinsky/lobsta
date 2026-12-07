@@ -50,7 +50,8 @@ class FakeModel(BaseHTTPRequestHandler):
         self.end_headers()
         for delta in deltas:
             self.wfile.write(f"data: {json.dumps({'choices': [{'delta': delta}]})}\n\n".encode())
-        self.wfile.write(b'data: {"choices": [], "usage": {"total_tokens": 9}}\n\ndata: [DONE]\n\n')
+        self.wfile.write(b'data: {"choices": [], "usage": {"total_tokens": 9}, '
+                         b'"timings": {"cache_n": 30, "prompt_n": 10}}\n\ndata: [DONE]\n\n')
 
     def do_GET(self):   # GET /v1/models
         data = json.dumps({"data": [{"id": "fake-1"}]}).encode()
@@ -326,9 +327,18 @@ class AgentLoop(unittest.TestCase):
                 self.assertIn(("text", "The answer is 42."), seen)
                 self.assertIn(("thinking", "Let me think."), seen)   # the thinking so far
                 self.assertTrue(FakeModel.requests[-1]["body"]["stream"])
+                self.assertEqual((turn.prompt_tokens, turn.cached_tokens), (80, 60), "two requests, from timings")
+                self.assertNotIn("usage", conv.messages[1], "not stored in the history")
         finally:
             server.shutdown()
             server.server_close()
+
+    def test_usage_from_llama_cpp_timings_or_standard_usage(self):
+        self.assertEqual(llm.usage({"timings": {"cache_n": 90, "prompt_n": 10}}), {"prompt": 100, "cached": 90})
+        self.assertEqual(llm.usage({"usage": {"prompt_tokens": 50, "prompt_tokens_details": {"cached_tokens": 20}}}),
+                         {"prompt": 50, "cached": 20})
+        self.assertEqual(llm.usage({"usage": {"prompt_tokens": 50}}), {"prompt": 50, "cached": 0})
+        self.assertEqual(llm.usage({"usage": {"total_tokens": 9}}), {})
 
     def test_stream_accumulates_and_reports_errors(self):
         stream = llm.Stream(lambda kind, text: None)
