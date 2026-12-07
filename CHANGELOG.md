@@ -3,6 +3,23 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); before 1.0,
 minor versions may change the config format (old formats keep loading where possible).
 
+## 0.5.8 — 2026-12-07
+
+### Fixed
+- `/stop` (or the Stop button) while the model was thinking or writing sent "(empty answer)"
+  or a half-written answer as if it were finished: a stopped reply now ends as "Stopped.", or
+  as the text so far marked "(stopped)".
+- `fetch` lost text without saying so: results are cut to 6,000 characters, but it asked for
+  8,000 per page, so one page lost its middle and with several, whole pages vanished. The
+  pages now share the 6,000, and the model is told which pages were cut and how to read more
+  of one. Its `max_chars` parameter is gone.
+
+### Changed
+- The model knows the time: the latest message carries when it was sent
+  (`[Sent at 14:02 CET]`). It stays out of the system prompt, so the server can keep reusing
+  what it has already read.
+- Python output too long to return says how to see the rest.
+
 ## 0.5.7 — 2026-12-07
 
 ### Changed

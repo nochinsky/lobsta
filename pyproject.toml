@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lobsta"
-version = "0.5.7"
+version = "0.5.8"
 description = "Your own AI assistant on Telegram, with any OpenAI-compatible model: web search and a Python sandbox per conversation."
 readme = "README.md"
 license = "MIT"
