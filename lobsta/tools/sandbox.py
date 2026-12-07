@@ -137,16 +137,6 @@ def get(cfg: SandboxConfig) -> Sandbox:
     return _instance
 
 
-def code_label(code: str) -> str:
-    """What a piece of code does, for the progress list: its first comment or statement,
-    skipping imports (most code starts with the same `import` lines)."""
-    for line in code.splitlines():
-        text = line.strip().lstrip("#").strip()
-        if text and not line.strip().startswith("#!") and not re.match(r"(import|from)\s", text):
-            return text[:90]
-    return "Python"
-
-
 def tools(config) -> list[Tool]:
     box = get(config.sandbox)
 
@@ -172,7 +162,7 @@ def tools(config) -> list[Tool]:
              "is a fresh process: print() results and save anything needed later to files.",
              {"type": "object", "properties": {"code": {"type": "string", "description": "Python 3 source"}},
               "required": ["code"]},
-             python, lambda a: f"🐍 {code_label(str(a.get('code', '')))}"),
+             python, lambda a: "🐍 Python"),   # code says little at a glance; the thinking line says why
         Tool("send_file",
              "Send a file from /workspace to the user (images appear as photos). Use it for charts and files you made.",
              {"type": "object", "properties": {

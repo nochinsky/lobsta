@@ -193,10 +193,10 @@ class BotFlow(unittest.TestCase):
         self.assertEqual(draft.markdown(), "It's **$1**.")
         self.assertEqual(latest_line("x\n" + "word " * 60), "…" + ("word " * 24).strip())
         draft = Draft(FakeTelegram(), USER)   # the same step twice in a row is one line
-        for step in ("🐍 check uid", "🐍 check uid", "🔎 q"):
+        for step in ("🐍 Python", "🐍 Python", "🔎 q"):
             draft.set_status(step)
         draft.stream("thinking", "")
-        self.assertTrue(draft.markdown().startswith("- 🐍 check uid ×2\n- 🔎 q\n\n"), draft.markdown())
+        self.assertTrue(draft.markdown().startswith("- 🐍 Python ×2\n- 🔎 q\n\n"), draft.markdown())
 
     def test_model_buttons(self):
         self.pair()
