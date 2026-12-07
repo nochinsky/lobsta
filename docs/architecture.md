@@ -44,7 +44,8 @@ sent to it, with a clear reply, until it is up. Keep it running with `tmux`/`scr
    left unanswered by a `/stop`. As a fallback (a failed summary), it trims from the oldest turn
    to fit the budget; if the current turn alone is too long (a research turn with many pages),
    its oldest tool results are shortened.
-5. Each tool call runs, its output (clipped to 6,000 characters) is appended as a `tool`
+5. Each tool call runs, its output (clipped to 6,000 characters, with a note on how to get the
+   rest: `fetch` shares them between its pages and names the pages it cut) is appended as a `tool`
    message, and the model is called again — until it answers in plain text or `max_steps` (20)
    is reached, when it is asked to summarize. An identical call repeated in the same turn is
    not re-run; the model is told to use the earlier result.
@@ -69,7 +70,9 @@ tuned so small local models work:
   (front-loaded — small models follow the first rules best), then honesty, length and Telegram
   formatting. No edge-case lists. Measured with reasoning off (5 cases: small talk and
   arithmetic, two runs each): tool rules first passed 9/10, tool rules last 7/10.
-  `~/.lobsta/system.md` replaces it for people who want their own.
+  `~/.lobsta/system.md` replaces it for people who want their own. The time goes on the
+  latest user message instead (`[Sent at 14:02 CET]`, taken once per turn), so the start of
+  every request stays the same and the server can reuse what it has already read.
 - **Small tool output** and **shortened old results** keep the context on the conversation.
 - **Bounded turns:** 20 steps (room for research: several searches and pages), duplicate-call
   guard, `/stop`, per-call timeouts.

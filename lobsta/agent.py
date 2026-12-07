@@ -147,14 +147,30 @@ def window(conv: Conversation, model: Model) -> list[dict]:
     return out
 
 
-def messages(config: Config, model: Model, conv: Conversation, tools: dict) -> list[dict]:
+def messages(config: Config, model: Model, conv: Conversation, tools: dict, sent: str = "") -> list[dict]:
     """The request's messages: system prompt (with the summary of earlier messages, if any) and
-    the conversation window."""
+    the conversation window, its latest user message marked with the time it was sent."""
     system = system_prompt(config, model, tools)
     summary = _summary(conv)[0]
     if summary:
         system += f"\n\nSummary of the earlier part of this conversation:\n{summary}"
-    return [{"role": "system", "content": system}, *window(conv, model)]
+    return [{"role": "system", "content": system}, *_timed(window(conv, model), sent)]
+
+
+def _timed(msgs: list[dict], sent: str) -> list[dict]:
+    """The latest user message gets the time it was sent. Not in the system prompt: a clock there
+    would change the start of every request, and the server would read the whole conversation
+    again each time. Taken once per turn, so the turn's requests share their start too."""
+    for i in range(len(msgs) - 1, -1, -1):
+        if sent and msgs[i]["role"] == "user" and not str(msgs[i]["content"]).startswith("[system:"):
+            stamp = f"[Sent at {sent}]"
+            m = msgs[i] = dict(msgs[i])
+            if isinstance(m["content"], list):
+                m["content"] = [{"type": "text", "text": stamp}, *m["content"]]
+            else:
+                m["content"] = f"{stamp} {m['content']}"
+            break
+    return msgs
 
 
 SUMMARY_PROMPT = """Below is the earlier part of your conversation with the user. Write the summary you will continue the conversation from: who the user is and what they prefer, what they asked, what you found or decided (with the numbers, names and source links that matter), files in /workspace, and anything still open. Long messages are abbreviated in this transcript, marked "[rest omitted here]"; they were complete, so don't note them as cut off. Plain text, at most 400 words, in the conversation's language."""
@@ -234,6 +250,7 @@ def run(config: Config, model: Model, conv: Conversation, tools: dict, turn: too
     """Process the conversation's latest user message; returns the final answer text. With
     stream, model replies are streamed to it as they're written (see llm.Stream)."""
     schemas = [t.schema() for t in tools.values()]
+    sent = time.strftime("%H:%M %Z")
     compact(model, conv, request_box)
     seen: dict[str, int] = {}   # identical calls in this turn: small models can loop on them
     for step in range(config.max_steps):
@@ -241,7 +258,7 @@ def run(config: Config, model: Model, conv: Conversation, tools: dict, turn: too
             raise llm.Cancelled()
         request = llm.Request()
         request_box[:] = [request]
-        reply = llm.chat(model, messages(config, model, conv, tools), schemas, request, stream)
+        reply = llm.chat(model, messages(config, model, conv, tools, sent), schemas, request, stream)
         calls = reply.get("tool_calls") or []
         message = {"role": "assistant", "content": reply.get("content") or ""}
         if reply.get("reasoning_content"):
@@ -267,7 +284,7 @@ def run(config: Config, model: Model, conv: Conversation, tools: dict, turn: too
     conv.append({"role": "user", "content": "[system: step limit reached; summarize what you found so far]"})
     request = llm.Request()
     request_box[:] = [request]
-    reply = llm.chat(model, messages(config, model, conv, tools), [], request, stream)
+    reply = llm.chat(model, messages(config, model, conv, tools, sent), [], request, stream)
     conv.append({"role": "assistant", "content": reply.get("content") or ""})
     return (reply.get("content") or "").strip()
 

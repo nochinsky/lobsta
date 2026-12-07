@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 from lobsta.config import DATA, Sandbox as SandboxConfig
-from lobsta.tools import Tool, Turn
+from lobsta.tools import Tool, Turn, clip
 
 LABEL = "lobsta.sandbox"
 DEFAULT_IMAGE = "lobsta-sandbox:1"
@@ -108,7 +108,8 @@ class Sandbox:
             text += f"\n[timed out after {t}s]"
         elif proc.returncode:
             text += f"\n[exit code {proc.returncode}]"
-        return text or "(no output — print() what you want to see)"
+        return clip(text, hint="print less, or save the output to a file and print the part you need") \
+            or "(no output — print() what you want to see)"
 
     def remove(self, key: str):
         self.last_used.pop(key, None)

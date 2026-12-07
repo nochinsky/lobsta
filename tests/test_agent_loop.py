@@ -115,6 +115,30 @@ class Summarizer(BaseHTTPRequestHandler):
         pass
 
 
+class SlowStream(BaseHTTPRequestHandler):
+    """Streams thinking, a chunk every 0.1 s, for 5 s."""
+    protocol_version = "HTTP/1.1"
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.end_headers()
+        try:
+            for i in range(50):
+                event = f"data: {json.dumps({'choices': [{'delta': {'reasoning_content': f't{i} '}}]})}\n\n".encode()
+                self.wfile.write(f"{len(event):x}\r\n".encode() + event + b"\r\n")
+                self.wfile.flush()
+                time.sleep(0.1)
+            self.wfile.write(b"0\r\n\r\n")
+        except OSError:   # the client cancelled the request
+            pass
+
+    def log_message(self, *args):
+        pass
+
+
 class Compaction(unittest.TestCase):
     def setUp(self):
         Summarizer.bodies, Summarizer.fail, Summarizer.delay = [], False, 0.0
@@ -154,7 +178,7 @@ class Compaction(unittest.TestCase):
         self.assertIn("Summary of the earlier part of this conversation:\nSUMMARY-1", system["content"])
         texts = [m["content"] for m in rest]
         self.assertFalse(any(t.startswith("q0 ") for t in texts), "summarized turns are not sent again")
-        self.assertEqual(texts[-1], "latest question")
+        self.assertRegex(texts[-1], r"^\[Sent at \d\d:\d\d.*\] latest question$")
         self.assertTrue(any(t.startswith("q6 ") for t in texts), "the latest turns are kept word for word")
         self.assertEqual(len([m for m in self.conv.messages if m["role"] == "user"]), 8, "nothing is deleted")
         self.assertEqual(self.conv.messages[-2]["role"], "summary")
@@ -179,6 +203,20 @@ class Compaction(unittest.TestCase):
             llm.chat(self.model, [{"role": "user", "content": "x"}], [], request)
         self.assertLess(time.time() - start, 1.5)
         Summarizer.delay = 0.0
+
+    def test_cancel_stops_a_streamed_reply(self):
+        # A stream closed by cancel() just ends; that must not pass for a finished (empty) reply.
+        server = ThreadingHTTPServer(("127.0.0.1", 0), SlowStream)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        model = Model(name="s", base_url=f"http://127.0.0.1:{server.server_port}/v1", model="s")
+        request = llm.Request()
+        threading.Timer(0.3, request.cancel).start()
+        start = time.time()
+        with self.assertRaises(llm.Cancelled):
+            llm.chat(model, [{"role": "user", "content": "x"}], [], request, lambda kind, text: None)
+        self.assertLess(time.time() - start, 1.5)
 
     def test_recent_turns_are_measured_as_sent(self):
         # Old reasoning is never sent again, so it must not crowd the latest turns out of the window.
@@ -210,7 +248,7 @@ class Compaction(unittest.TestCase):
         chat_request = Summarizer.bodies[-1]
         self.assertFalse(any(m["role"] == "summary" for m in self.conv.messages))
         self.assertLess(sum(len(str(m.get("content"))) for m in chat_request["messages"][1:]), 3600 + 700)
-        self.assertEqual(chat_request["messages"][-1]["content"], "latest question")
+        self.assertTrue(chat_request["messages"][-1]["content"].endswith("] latest question"))
 
 
 class AgentLoop(unittest.TestCase):
@@ -258,6 +296,11 @@ class AgentLoop(unittest.TestCase):
                 self.assertTrue(first["body"]["chat_template_kwargs"]["enable_thinking"])
                 self.assertEqual(first["body"]["messages"][0]["role"], "system")
                 self.assertEqual([m["role"] for m in conv.messages], ["user", "assistant", "tool", "assistant"])
+                # the time it was sent, the same in every request of the turn; not stored
+                asked = [r["body"]["messages"][1]["content"] for r in FakeModel.requests]
+                self.assertRegex(asked[0], r"^\[Sent at \d\d:\d\d.*\] what is 6\*7\?$")
+                self.assertEqual(asked[0], asked[1])
+                self.assertEqual(conv.messages[0]["content"], "what is 6*7?")
         finally:
             server.shutdown()
             server.server_close()

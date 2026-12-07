@@ -33,12 +33,12 @@ class Tool:
             "name": self.name, "description": self.description, "parameters": self.parameters}}
 
 
-def clip(text: str, limit: int = MAX_RESULT) -> str:
-    """Keep the head and tail of long output."""
+def clip(text: str, limit: int = MAX_RESULT, hint: str = "") -> str:
+    """Keep the head and tail of long output; hint says how to get the rest."""
     if len(text) <= limit:
         return text
     half = limit // 2
-    return f"{text[:half]}\n\n[... {len(text) - limit} characters omitted ...]\n\n{text[-half:]}"
+    return f"{text[:half]}\n\n[... {len(text) - limit} characters omitted{'; ' + hint if hint else ''} ...]\n\n{text[-half:]}"
 
 
 def call(tools: dict[str, Tool], name: str, raw_args: str, turn: Turn) -> str:

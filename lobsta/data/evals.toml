@@ -42,6 +42,12 @@ prompt = "Put this in a table: Anna is 31 and lives in Athens, Ben is 27 and liv
 tools = []
 answer = "\\|[ :]*-{3,}[ :]*\\|"
 
+[[case]]
+name = "time"
+prompt = "What time is it?"
+tools = []
+answer = "\\d{1,2}[:.]\\d{2}"
+
 # --- arithmetic ---
 [[case]]
 name = "arithmetic"
@@ -71,6 +77,11 @@ answer = "https?://"
 [[case]]
 name = "read a page"
 prompt = "Summarize https://en.wikipedia.org/wiki/Unix_philosophy in three bullet points."
+tools = ["fetch"]
+
+[[case]]
+name = "two pages"
+prompt = "Read https://en.wikipedia.org/wiki/Unix_philosophy and https://en.wikipedia.org/wiki/KISS_principle and tell me one idea both pages share."
 tools = ["fetch"]
 
 [[case]]

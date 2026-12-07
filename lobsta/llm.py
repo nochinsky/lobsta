@@ -75,6 +75,8 @@ class Request:
             with self._lock:
                 self._conn = None
             conn.close()
+        if self.cancelled:   # a closed stream just ends: it must not pass for a finished reply
+            raise Cancelled()
         if data is None:
             return None
         if resp.status >= 400:

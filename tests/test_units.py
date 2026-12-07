@@ -404,6 +404,29 @@ class SearchProviders(unittest.TestCase):
             write_config(home, '[models.a]\nbase_url = "http://x"\nmodel = "m"\n')
             self.assertEqual(load(home).search.exa_api_key, "good-key")
 
+    def test_fetch_shares_the_result_between_pages_and_says_what_was_cut(self):
+        from unittest import mock
+        from lobsta.tools import MAX_RESULT, clip, web
+        config = Config(home=Path("/nonexistent"), telegram_token="t", models={}, search=Search(provider="exa"))
+        fetch = next(t for t in web.tools(config) if t.name == "fetch")
+        asked = []
+
+        def exa(tool, args, key=""):   # Exa's format: "# Title\nURL: ...", each page cut at maxCharacters
+            asked.append(args["maxCharacters"])
+            body = {"https://a/": "# Heading\n" + "a" * 5000, "https://b/": "short"}
+            return "\n\n".join(f"# {u}\nURL: {u}\n\n{body[u]}"[:args["maxCharacters"]] for u in args["urls"])
+
+        with mock.patch.object(web, "exa", exa):
+            two = fetch.run({"urls": ["https://a/", "https://b/"]}, None)
+            one = fetch.run({"urls": ["https://b/"]}, None)
+        self.assertEqual(asked, [MAX_RESULT // 2 - 150, MAX_RESULT - 150])
+        self.assertLessEqual(len(two), MAX_RESULT)
+        self.assertIn("short", two)   # the second page isn't lost in the middle of a clipped result
+        self.assertTrue(two.endswith(f"[Each page was cut at {asked[0]} characters: https://a/. "
+                                     "Fetch one page alone to read more of it.]"), two[-200:])
+        self.assertNotIn("cut", one)
+        self.assertIn("characters omitted; print less ...]", clip("x" * 7000, hint="print less"))
+
     def test_fetch_refuses_local_and_private_addresses(self):
         from lobsta.tools import web
         for url in ["http://127.0.0.1:8080/v1/models", "http://localhost/", "http://192.168.1.1/admin",

@@ -16,7 +16,7 @@ import urllib.request
 from urllib.parse import urlsplit
 
 from lobsta import __version__
-from lobsta.tools import Tool
+from lobsta.tools import MAX_RESULT, Tool
 
 EXA_MCP = "https://mcp.exa.ai/mcp"
 UA = f"lobsta/{__version__}"
@@ -153,20 +153,31 @@ def tools(config) -> list[Tool]:
         urls = [str(u) for u in urls][:5]
         if not urls:
             return "Error: give urls"
-        max_chars = max(500, min(int(args.get("max_chars", 8000)), 30000))
+        share = MAX_RESULT // len(urls) - 150   # the pages share one result; room for titles
+        text = ""
         try:   # Exa reads pages for us (handles JS pages and PDFs; sites see Exa, not us)
-            text = call("web_fetch_exa", {"urls": urls, "maxCharacters": max_chars})
-            if text.strip():
-                return text
+            text = call("web_fetch_exa", {"urls": urls, "maxCharacters": share})
+            # one section per page: "# Title\nURL: ...\n\ntext"
+            pages = [(m[1], len(m[0])) for m in re.finditer(r"(?ms)^# [^\n]*\nURL: (\S+).*?(?=^# [^\n]*\nURL: |\Z)", text)]
         except Exception:
             pass
-        out = []
-        for u in urls:
-            try:
-                out.append(f"URL: {u}\n\n{direct_fetch(u, max_chars)}")
-            except Exception as e:
-                out.append(f"URL: {u}\nError: {e}")
-        return "\n\n---\n\n".join(out)
+        if not text.strip():
+            out, pages = [], []
+            for u in urls:
+                try:
+                    page = direct_fetch(u, share)
+                    pages.append((u, len(page) + 150))
+                    out.append(f"URL: {u}\n\n{page}")
+                except Exception as e:
+                    out.append(f"URL: {u}\nError: {e}")
+            text = "\n\n---\n\n".join(out)
+        cut = [u for u, size in pages if size >= share]
+        if cut and len(urls) > 1:
+            text += (f"\n\n[Each page was cut at {share} characters: {', '.join(cut)}. "
+                     "Fetch one page alone to read more of it.]")
+        elif cut:
+            text += f"\n\n[The page was cut at {share} characters.]"
+        return text
 
     return [
         Tool("web_search",
@@ -177,9 +188,10 @@ def tools(config) -> list[Tool]:
                  "num_results": {"type": "integer", "description": "1-10, default 5"}}, "required": ["query"]},
              search),
         Tool("fetch",
-             "Read web pages as text (articles, docs, PDFs). Use after web_search when highlights are not enough.",
+             "Read web pages as text (articles, docs, PDFs). Use after web_search when highlights are not enough. "
+             "The pages share about 6,000 characters: fetch fewer pages at once to read more of each.",
              {"type": "object", "properties": {
-                 "urls": {"type": "array", "items": {"type": "string"}, "description": "1-5 URLs"},
-                 "max_chars": {"type": "integer", "description": "Per page, default 8000"}}, "required": ["urls"]},
+                 "urls": {"type": "array", "items": {"type": "string"}, "description": "1-5 URLs"}},
+              "required": ["urls"]},
              fetch),
     ]
