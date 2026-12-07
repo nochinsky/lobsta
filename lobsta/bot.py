@@ -102,7 +102,13 @@ class Draft(threading.Thread):
         seconds = int(time.monotonic() - self.started)
         clock = f"{seconds // 60}m {seconds % 60}s" if seconds >= 60 else f"{seconds}s"
         done = self.steps[:-1] if self.status else self.steps
-        parts = ["\n".join(f"- {plain(step)}" for step in done[-6:])] if done else []
+        runs: list[list] = []   # the same step again (a retry) is one line, "×2"
+        for step in done:
+            if runs and runs[-1][0] == step:
+                runs[-1][1] += 1
+            else:
+                runs.append([step, 1])
+        parts = ["\n".join(f"- {plain(step)}{f' ×{n}' if n > 1 else ''}" for step, n in runs[-6:])] if runs else []
         parts.append(f"<tg-thinking>{html_text(self.status or 'Thinking')} · {clock}</tg-thinking>")
         if thought := latest_line(self.reasoning):
             parts.append(f"_{plain(thought)}_")

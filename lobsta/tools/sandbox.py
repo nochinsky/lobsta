@@ -137,6 +137,16 @@ def get(cfg: SandboxConfig) -> Sandbox:
     return _instance
 
 
+def code_label(code: str) -> str:
+    """What a piece of code does, for the progress list: its first comment or statement,
+    skipping imports (most code starts with the same `import` lines)."""
+    for line in code.splitlines():
+        text = line.strip().lstrip("#").strip()
+        if text and not line.strip().startswith("#!") and not re.match(r"(import|from)\s", text):
+            return text[:90]
+    return "Python"
+
+
 def tools(config) -> list[Tool]:
     box = get(config.sandbox)
 
@@ -153,7 +163,6 @@ def tools(config) -> list[Tool]:
         turn.send_file(path, str(args.get("caption", ""))[:1000])
         return f"Sent {path.name} to the user."
 
-    first = lambda s: str(s).strip().split("\n")[0][:90]
     return [
         Tool("python",
              "Run Python 3 code and get its printed output. Use it for arithmetic, data analysis, files and charts. "
@@ -163,7 +172,7 @@ def tools(config) -> list[Tool]:
              "is a fresh process: print() results and save anything needed later to files.",
              {"type": "object", "properties": {"code": {"type": "string", "description": "Python 3 source"}},
               "required": ["code"]},
-             python, lambda a: f"🐍 {first(a.get('code', ''))}"),
+             python, lambda a: f"🐍 {code_label(str(a.get('code', '')))}"),
         Tool("send_file",
              "Send a file from /workspace to the user (images appear as photos). Use it for charts and files you made.",
              {"type": "object", "properties": {

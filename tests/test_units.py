@@ -472,6 +472,13 @@ class UpdateCheck(unittest.TestCase):
 
 
 class SandboxContainer(unittest.TestCase):
+    def test_code_label_skips_imports(self):
+        from lobsta.tools.sandbox import code_label
+        self.assertEqual(code_label("import os, subprocess\nfrom x import y\n\n# Check the user id\nprint(1)"),
+                         "Check the user id")
+        self.assertEqual(code_label("#!/usr/bin/env python3\nimport os\nprint(os.getuid())"), "print(os.getuid())")
+        self.assertEqual(code_label("import os\n#\n"), "Python")
+
     def test_missing_podman_is_explained(self):
         from unittest import mock
         from lobsta.tools.sandbox import Sandbox as Box

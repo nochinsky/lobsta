@@ -3,6 +3,14 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); before 1.0,
 minor versions may change the config format (old formats keep loading where possible).
 
+## 0.5.5 — 2026-12-07
+
+### Fixed
+- Python steps in the progress list were labelled with the code's first line, nearly always
+  an `import`, so different runs looked the same ("🐍 import subprocess" twice). The label is
+  now the code's first comment or statement, imports skipped. The same step repeated in a row
+  is shown once, with "×2".
+
 ## 0.5.4 — 2026-12-06
 
 ### Fixed
