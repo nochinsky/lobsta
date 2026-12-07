@@ -3,6 +3,12 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); before 1.0,
 minor versions may change the config format (old formats keep loading where possible).
 
+## 0.5.6 — 2026-12-07
+
+### Changed
+- Python steps in the progress list say just "🐍 Python" (repeats as "×2", "×3"): a line of
+  code said little at a glance. The line the model is thinking, shown below, says why.
+
 ## 0.5.5 — 2026-12-07
 
 ### Fixed
