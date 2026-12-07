@@ -22,7 +22,20 @@ from pathlib import Path
 from lobsta import __version__, config as cfgmod
 from lobsta.store import write_atomic
 
-OK, BAD, WARN = "✓", "✗", "!"
+COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.environ.get("TERM") != "dumb"
+
+
+def paint(text: str, code: str) -> str:
+    """ANSI style (1 bold, 2 dim, 31 red, 32 green, 33 yellow) in a terminal; NO_COLOR turns it off."""
+    return f"\033[{code}m{text}\033[0m" if COLOR else text
+
+
+OK, WARN, BAD, NONE = paint("ok  ", "32"), paint("warn", "33"), paint("fail", "31"), "    "
+
+
+def row(mark: str, name: str, detail: str = "") -> str:
+    """One line of a check list: status, what, details."""
+    return f"  {mark}  {name:<9} {detail}".rstrip()
 
 
 # ---------- environment ----------
@@ -357,7 +370,7 @@ def run(args) -> int:
     home.mkdir(parents=True, exist_ok=True)
     home.chmod(0o700)
     config_file = home / "config.toml"
-    print(f"🦞 lobsta setup — everything is saved in {home}\n")
+    print(f"{paint('lobsta setup', '1')}  {paint(f'everything is saved in {home}', '2')}\n")
 
     if config_file.exists() and not args.yes:
         what = choose("Already configured. What now", ["add a model", "add an Exa key (web search without rate limits)",
@@ -380,7 +393,7 @@ def run(args) -> int:
         config_file.replace(home / "config.toml.bak")
         print(f"(old config saved as {home / 'config.toml.bak'})\n")
 
-    print("1/4 Telegram")
+    print(paint("1/4 Telegram", "1"))
     token_file = home / "telegram-token"
     bot_name = None
     if token_file.exists():
@@ -415,13 +428,13 @@ def run(args) -> int:
 
     search = args.search or "exa"
     if not config_file.exists():
-        print("\n2/4 Model")
+        print("\n" + paint("2/4 Model", "1"))
         section = setup_model(args, home)
         if not section:
             print("No model configured; run lobsta setup again when your model server is ready.", file=sys.stderr)
             return 1
         if search == "exa":
-            print("\n3/4 Web search (Exa)")
+            print("\n" + paint("3/4 Web search (Exa)", "1"))
             if (home / cfgmod.EXA_KEY).exists():
                 print(f"  {OK} key already saved")
             elif args.yes or not sys.stdin.isatty():
@@ -440,7 +453,7 @@ def run(args) -> int:
             "[sandbox]", f"enabled = {toml_value(usable)}", ""]), 0o600)
         cfgmod.load(home)
 
-        print("\n4/4 Python sandbox (Podman)")
+        print("\n" + paint("4/4 Python sandbox (Podman)", "1"))
         if not usable:
             print(f"  {WARN} {problem}\n  Without a sandbox, lobsta uses a simple calculator instead of Python.")
         elif problem:

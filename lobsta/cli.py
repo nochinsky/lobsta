@@ -21,14 +21,15 @@ from pathlib import Path
 
 from lobsta import __version__, config as cfgmod, setup, update
 from lobsta.config import HOME, ConfigError
-from lobsta.setup import BAD, OK, WARN, in_wsl, network_hint, probe, wsl_mirrored
+from lobsta.setup import BAD, NONE, OK, WARN, in_wsl, network_hint, paint, probe, row, wsl_mirrored
 
 
 # ---------- run ----------
 class Formatter(logging.Formatter):
     def format(self, record):
         prefix = "" if record.levelno == logging.INFO else f"{record.levelname.lower()}: "
-        return f"{time.strftime('%H:%M:%S', time.localtime(record.created))}  {prefix}{record.getMessage()}" + \
+        clock = paint(time.strftime('%H:%M:%S', time.localtime(record.created)), "2")
+        return f"{clock}  {prefix}{record.getMessage()}" + \
             (f"\n{self.formatException(record.exc_info)}" if record.exc_info else "")
 
 
@@ -71,36 +72,36 @@ def cmd_run(args) -> int:
     from lobsta.telegram import Telegram, TelegramError
     from lobsta.tools import sandbox
 
-    print(f"🦞 lobsta {__version__}")
+    print(paint(f"lobsta {__version__}", "1") + "\n")
     try:
         bot_name = Telegram(config.telegram_token).call("getMe")["username"]
     except TelegramError as e:
-        print(f"  telegram  {BAD} {e} — check your connection and the token (lobsta setup)", file=sys.stderr)
+        print(row(BAD, "telegram", f"{e}: check your connection and the token (lobsta setup)"), file=sys.stderr)
         return 1
-    print(f"  telegram  {OK} @{bot_name}")
+    print(row(OK, "telegram", f"@{bot_name}"))
     for m in config.models.values():
         state, ids = probe(m.base_url, m.api_key, timeout=3)
         if state == "ok" and m.model in ids:
-            print(f"  model     {OK} {m.name} ({m.model})")
+            print(row(OK, "model", m.name + (f" ({m.model})" if m.model != m.name else "")))
         elif state == "ok":
-            print(f"  model     {WARN} {m.name}: the server doesn't list {m.model!r} (has: {', '.join(ids[:5])})")
+            print(row(WARN, "model", f"{m.name}: the server doesn't list {m.model!r} (has: {', '.join(ids[:5])})"))
         else:
-            reason = "wants an API key" if state == "key" else "not reachable yet — lobsta will use it once it's up"
-            print(f"  model     {WARN} {m.name} ({m.base_url}): {reason}")
+            reason = "wants an API key" if state == "key" else "not reachable yet; lobsta will use it once it's up"
+            print(row(WARN, "model", f"{m.name} ({m.base_url}): {reason}"))
     s = config.search
-    print("  search    " + ("off" if s.provider == "none" else "Exa (your key)" if s.exa_api_key
-                            else f"Exa free tier {WARN} rate-limited; a free key avoids that: lobsta setup"))
+    print(row(NONE, "search", "off") if s.provider == "none" else row(OK, "search", "Exa (your key)") if s.exa_api_key
+          else row(WARN, "search", "Exa free tier, rate-limited; a free key avoids that: lobsta setup"))
     sandbox_ok = False
     if config.sandbox.enabled:
         problem = sandbox.get(config.sandbox).check()
         sandbox_ok = not problem
-        print(f"  sandbox   {OK} python (Podman)" if sandbox_ok
-              else f"  sandbox   {WARN} {problem} — using calc instead of python")
+        print(row(OK, "sandbox", "Python in Podman") if sandbox_ok
+              else row(WARN, "sandbox", f"{problem}; using calc instead of Python"))
     if code := Access(home).ensure_code():
-        print(f"  pairing   send  /pair {code}  to @{bot_name} in Telegram")
+        print(row(NONE, "pairing", f"send /pair {code} to @{bot_name} in Telegram"))
     if newer := update.available(home, timeout=2):
-        print(f"  update    {WARN} lobsta {newer} is out: stop lobsta, run  {update.COMMAND}, start it again")
-    print("Ready. Messages show up below; Ctrl+C stops.\n")
+        print(row(WARN, "update", f"lobsta {newer} is out: stop lobsta, run {update.COMMAND}, start it again"))
+    print("\nReady. Messages appear below; Ctrl+C stops.\n")
 
     setup_logging(config.secrets())
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
@@ -132,10 +133,11 @@ def cmd_doctor(args) -> int:
     def line(ok: bool | None, name: str, detail: str = ""):
         nonlocal problems
         problems += ok is False
-        print(f"  {OK if ok else (BAD if ok is False else WARN)} {name}{' — ' + detail if detail else ''}")
+        print(row(OK if ok else (BAD if ok is False else WARN), name, detail))
 
-    print(f"lobsta {__version__} · Python {sys.version.split()[0]} · {args.home}"
-          f"{' · WSL' + (' (mirrored networking)' if wsl_mirrored() else '') if in_wsl() else ''}")
+    print(paint(f"lobsta {__version__}", "1") + "  " + paint(
+        f"Python {sys.version.split()[0]} · {args.home}"
+        f"{' · WSL' + (' (mirrored networking)' if wsl_mirrored() else '') if in_wsl() else ''}", "2") + "\n")
     try:
         config = cfgmod.load(args.home)
     except ConfigError as e:
@@ -145,7 +147,7 @@ def cmd_doctor(args) -> int:
     try:
         line(True, "telegram", "@" + Telegram(config.telegram_token).call("getMe")["username"])
     except Exception as e:
-        line(False, "telegram", f"{e} — check the token (lobsta setup) and your connection")
+        line(False, "telegram", f"{e}: check the token (lobsta setup) and your connection")
     access = Access(args.home)
     n = len(access.allowed())
     line(True if n else None, "pairing", f"{n} account(s) paired" if n else
@@ -153,13 +155,13 @@ def cmd_doctor(args) -> int:
     for m in config.models.values():
         state, ids = probe(m.base_url, m.api_key, timeout=5)
         if state == "ok" and m.model in ids:
-            line(True, f"model {m.name}", f"{m.model} @ {m.base_url}")
+            line(True, "model", m.name + (f" ({m.model})" if m.model != m.name else "") + f" at {m.base_url}")
         elif state == "ok":
-            line(False, f"model {m.name}", f"the server doesn't list {m.model!r}; it has: {', '.join(ids[:8])}")
+            line(False, "model", f"{m.name}: the server doesn't list {m.model!r}; it has: {', '.join(ids[:8])}")
         elif state == "key":
-            line(False, f"model {m.name}", "the server rejected the API key")
+            line(False, "model", f"{m.name}: the server rejected the API key")
         else:
-            line(False, f"model {m.name}", f"{m.base_url} not reachable: {network_hint(m.base_url)}")
+            line(False, "model", f"{m.name}: {m.base_url} not reachable: {network_hint(m.base_url)}")
     if config.search.provider != "none":
         try:
             sample = web.tools(config)[0].run({"query": "python.org", "num_results": 1}, None)
@@ -223,7 +225,7 @@ def main(argv: list[str] | None = None) -> int:
     if os.name == "nt":
         print("lobsta runs on Linux. On Windows, run it inside WSL2: see docs/windows.md.", file=sys.stderr)
         return 1
-    parser = argparse.ArgumentParser(prog="lobsta", description="🦞 Your own AI assistant on Telegram, with any "
+    parser = argparse.ArgumentParser(prog="lobsta", description="Your own AI assistant on Telegram, with any "
                                      "OpenAI-compatible model. Run without a command to start it.")
     parser.add_argument("--home", type=Path, default=HOME, help=f"data folder (default {HOME}; env LOBSTA_HOME)")
     parser.add_argument("--version", action="version", version=f"lobsta {__version__}")

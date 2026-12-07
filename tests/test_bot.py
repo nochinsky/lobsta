@@ -118,7 +118,12 @@ class BotFlow(unittest.TestCase):
 
     def test_question_is_answered_with_a_tool(self):
         self.pair()
-        self.ask()
+        with self.assertLogs("lobsta", "INFO") as logs:
+            self.ask()
+            end = time.time() + 10   # the turn is logged just after the answer is sent
+            while not any(" › " in line for line in logs.output) and time.time() < end:
+                time.sleep(0.05)
+        self.assertIn("Ana › calc · answered in", next((line for line in logs.output if " › " in line), logs.output))
         conv = self.bot.workers[USER].chat.conversation()
         self.assertEqual([m["role"] for m in conv.messages], ["user", "assistant", "tool", "assistant"])
         self.assertEqual(self.tg.rich, ["The answer is 42."])   # a rich message: Telegram renders its Markdown

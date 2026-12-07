@@ -11,6 +11,7 @@ import random
 import re
 import threading
 import time
+from collections import Counter
 
 from lobsta import __version__, agent, llm, tools as toolbox, update as release
 from lobsta.access import Access
@@ -242,12 +243,8 @@ class Worker(threading.Thread):
         conv = self.chat.conversation()
         conv.append(user)
         model = self.model()
-        used = []
         draft = Draft(tg, self.chat_id)
-
-        def status(line: str):
-            used.append(line.split(" ")[0])
-            draft.set_status(line)
+        first_new = len(conv.messages)
 
         turn = toolbox.Turn(chat_id=self.chat_id, workspace=conv.workspace, sandbox_key=f"{self.chat_id}-{conv.id}",
                             send_file=lambda path, caption: tg.send_file(self.chat_id, path, caption))
@@ -256,7 +253,7 @@ class Worker(threading.Thread):
         begin = time.time()
         outcome, rich = "answered", True
         try:
-            answer = agent.run(self.bot.config, model, conv, self.bot.tools, turn, self.request, status, draft.stream)
+            answer = agent.run(self.bot.config, model, conv, self.bot.tools, turn, self.request, draft.set_status, draft.stream)
             reply = answer or "(empty answer — try again, or /new)"
         except llm.Cancelled:
             # keep what was already written: the draft vanishes once a message is sent
@@ -274,7 +271,8 @@ class Worker(threading.Thread):
             tg.send_rich(self.chat_id, reply)
         else:
             tg.send(self.chat_id, reply)
-        tools = " ".join(used) + " · " if used else ""
+        used = Counter(c["function"]["name"] for m in conv.messages[first_new:] for c in m.get("tool_calls") or [])
+        tools = ", ".join(f"{name}{f' ×{n}' if n > 1 else ''}" for name, n in used.items()) + " · " if used else ""
         log.info("%s › %s%s in %.0fs (%s)", self.name, tools, outcome, time.time() - begin, model.name)
 
 
