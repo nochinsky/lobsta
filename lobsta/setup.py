@@ -323,7 +323,7 @@ def pair_now(tg, access, bot_name: str) -> bool:
                     access.add(user["id"])
                     tg.call("getUpdates", offset=offset, timeout=0)   # mark it read, so lobsta doesn't answer it later
                     tg.call("sendMessage", chat_id=message["chat"]["id"],
-                            text="Connected ✓ I'll answer once lobsta is running on your computer.")
+                            text="Connected. I'll answer once lobsta is running on your computer.")
                     print(f"  {OK} connected: only you can use @{bot_name}")
                     return True
     except KeyboardInterrupt:

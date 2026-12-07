@@ -139,16 +139,14 @@ class Compaction(unittest.TestCase):
             self.conv.append({"role": "assistant", "content": f"a{i} " + "y" * 200,
                               **({"reasoning_content": reasoning} if reasoning else {})})
 
-    def ask(self, text: str, statuses: list) -> str:
+    def ask(self, text: str) -> str:
         self.conv.append({"role": "user", "content": text})
         turn = toolbox.Turn(chat_id=1, workspace=self.conv.workspace, sandbox_key="1")
-        return agent.run(self.config, self.model, self.conv, toolbox.build(self.config), turn, [], statuses.append)
+        return agent.run(self.config, self.model, self.conv, toolbox.build(self.config), turn, [])
 
     def test_long_conversation_is_summarized_and_recent_turns_kept(self):
         self.turns(0, 7)   # ~4,300 characters: over the budget
-        statuses = []
-        self.assertEqual(self.ask("latest question", statuses), "fine")
-        self.assertEqual(statuses, ["🗜 Summarizing the earlier conversation"])
+        self.assertEqual(self.ask("latest question"), "fine")
         summary_request, chat_request = Summarizer.bodies
         self.assertNotIn("tools", summary_request)
         self.assertIn("q0 ", summary_request["messages"][0]["content"])
@@ -164,7 +162,7 @@ class Compaction(unittest.TestCase):
         # The next compaction builds on the previous summary.
         Summarizer.bodies = []
         self.turns(10, 6)
-        self.ask("another question", [])
+        self.ask("another question")
         self.assertIn("Summary of what came before:\nSUMMARY-1", Summarizer.bodies[0]["messages"][0]["content"])
         self.assertNotIn("q0 ", Summarizer.bodies[0]["messages"][0]["content"])
         self.assertIn("SUMMARY-1", Summarizer.bodies[-1]["messages"][0]["content"], "the newest summary is used")
@@ -185,7 +183,7 @@ class Compaction(unittest.TestCase):
     def test_recent_turns_are_measured_as_sent(self):
         # Old reasoning is never sent again, so it must not crowd the latest turns out of the window.
         self.turns(0, 7, reasoning="r" * 3000)
-        self.ask("latest question", [])
+        self.ask("latest question")
         texts = [m["content"] for m in Summarizer.bodies[-1]["messages"][1:]]
         self.assertTrue(any(t.startswith("q6 ") for t in texts), "the previous turn is kept word for word")
 
@@ -201,14 +199,14 @@ class Compaction(unittest.TestCase):
 
     def test_short_conversation_is_not_summarized(self):
         self.turns(0, 2)
-        self.assertEqual(self.ask("hi", []), "fine")
+        self.assertEqual(self.ask("hi"), "fine")
         self.assertEqual(len(Summarizer.bodies), 1)
         self.assertFalse(any(m["role"] == "summary" for m in self.conv.messages))
 
     def test_failed_summary_falls_back_to_trimming(self):
         Summarizer.fail = True
         self.turns(0, 10)
-        self.assertEqual(self.ask("latest question", []), "fine")
+        self.assertEqual(self.ask("latest question"), "fine")
         chat_request = Summarizer.bodies[-1]
         self.assertFalse(any(m["role"] == "summary" for m in self.conv.messages))
         self.assertLess(sum(len(str(m.get("content"))) for m in chat_request["messages"][1:]), 3600 + 700)
@@ -227,10 +225,12 @@ class AgentLoop(unittest.TestCase):
                 conv = Chat(Path(d) / "chats", 1).conversation()
                 conv.append({"role": "user", "content": "loop"})
                 turn = toolbox.Turn(chat_id=1, workspace=conv.workspace, sandbox_key="1")
-                statuses = []
-                answer = agent.run(config, model, conv, toolbox.build(config), turn, [], statuses.append)
+                answer = agent.run(config, model, conv, toolbox.build(config), turn, [])
                 self.assertEqual(answer, "done")
-                self.assertEqual(len(statuses), 1, "the duplicate call must not run the tool again")
+                results = [m["content"] for m in conv.messages if m["role"] == "tool"]
+                self.assertEqual(len(results), 2)
+                self.assertTrue(results[1].startswith("Error: you already made this exact call"),
+                                "the duplicate call must not run the tool again")
         finally:
             server.shutdown()
             server.server_close()
@@ -249,10 +249,9 @@ class AgentLoop(unittest.TestCase):
                 conv = Chat(Path(d) / "chats", 1).conversation()
                 conv.append({"role": "user", "content": "what is 6*7?"})
                 turn = toolbox.Turn(chat_id=1, workspace=conv.workspace, sandbox_key="1")
-                statuses = []
-                answer = agent.run(config, model, conv, tools, turn, [], statuses.append)
+                answer = agent.run(config, model, conv, tools, turn, [])
                 self.assertEqual(answer, "The answer is 42.")
-                self.assertEqual(statuses, ["🧮 6*7"])
+                self.assertEqual([m["content"] for m in conv.messages if m["role"] == "tool"], ["42"])
                 first = FakeModel.requests[0]
                 self.assertEqual(first["auth"], "Bearer k")
                 self.assertEqual(first["body"]["model"], "fake-1")
@@ -277,7 +276,7 @@ class AgentLoop(unittest.TestCase):
                 tools = toolbox.build(config)
                 turn = toolbox.Turn(chat_id=1, workspace=conv.workspace, sandbox_key="k", send_file=lambda p, c: None)
                 seen = []
-                answer = agent.run(config, model, conv, tools, turn, [], lambda s: None, lambda k, t: seen.append((k, t)))
+                answer = agent.run(config, model, conv, tools, turn, [], lambda k, t: seen.append((k, t)))
                 self.assertEqual(answer, "The answer is 42.")
                 self.assertEqual(json.loads(conv.messages[1]["tool_calls"][0]["function"]["arguments"]), {"expression": "6*7"})
                 self.assertEqual(conv.messages[1]["reasoning_content"], "Let me think.")
@@ -311,7 +310,7 @@ class AgentLoop(unittest.TestCase):
             model = Model(name="x", base_url="http://127.0.0.1:9", model="x")
             config = Config(home=Path(d), telegram_token="t", models={"x": model}, sandbox=Sandbox(enabled=False))
             with self.assertRaises(llm.Cancelled):
-                agent.run(config, model, conv, {}, turn, [], lambda s: None)
+                agent.run(config, model, conv, {}, turn, [])
 
 
 if __name__ == "__main__":

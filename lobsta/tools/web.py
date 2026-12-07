@@ -168,9 +168,6 @@ def tools(config) -> list[Tool]:
                 out.append(f"URL: {u}\nError: {e}")
         return "\n\n---\n\n".join(out)
 
-    def host(u) -> str:
-        return urlsplit(str(u)).hostname or str(u)
-
     return [
         Tool("web_search",
              "Search the web. Use for anything current or checkable (news, prices, releases, weather, people, "
@@ -178,11 +175,11 @@ def tools(config) -> list[Tool]:
              {"type": "object", "properties": {
                  "query": {"type": "string", "description": "A descriptive natural-language query"},
                  "num_results": {"type": "integer", "description": "1-10, default 5"}}, "required": ["query"]},
-             search, lambda a: f"🔎 {str(a.get('query', ''))[:100]}"),
+             search),
         Tool("fetch",
              "Read web pages as text (articles, docs, PDFs). Use after web_search when highlights are not enough.",
              {"type": "object", "properties": {
                  "urls": {"type": "array", "items": {"type": "string"}, "description": "1-5 URLs"},
                  "max_chars": {"type": "integer", "description": "Per page, default 8000"}}, "required": ["urls"]},
-             fetch, lambda a: "📖 " + ", ".join(host(u) for u in (a.get("urls") or [a.get("url", "")]))[:100]),
+             fetch),
     ]

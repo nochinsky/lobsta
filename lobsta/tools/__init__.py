@@ -1,5 +1,4 @@
-"""Tools the model can call. Each tool: a JSON schema for the model, a run() that returns text,
-and a short status label shown in Telegram while it runs."""
+"""Tools the model can call. Each tool: a JSON schema for the model and a run() that returns text."""
 from __future__ import annotations
 
 import json
@@ -28,7 +27,6 @@ class Tool:
     description: str
     parameters: dict
     run: Callable[[dict, Turn], str]
-    label: Callable[[dict], str] = lambda args: ""
 
     def schema(self) -> dict:
         return {"type": "function", "function": {

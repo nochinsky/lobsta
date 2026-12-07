@@ -8,7 +8,6 @@ from __future__ import annotations
 import logging
 import queue
 import random
-import re
 import threading
 import time
 from collections import Counter
@@ -25,7 +24,7 @@ log = logging.getLogger("lobsta")
 COMMANDS = [("new", "New conversation"), ("sessions", "Earlier conversations"), ("model", "Switch model"),
             ("stop", "Stop the answer"), ("status", "Status"), ("help", "Help")]
 
-HELP = """🦞 lobsta {version}
+HELP = """lobsta {version}
 
 Send text, photos or files.{extra}
 
@@ -36,84 +35,37 @@ Send text, photos or files.{extra}
 /status – what's going on"""
 
 
-def plain(text: str) -> str:
-    """Text shown literally in Markdown (a search query, a line of thinking)."""
-    return re.sub(r"([\\`*_\[\]()<>#|~$=+!-])", r"\\\1", text)
-
-
-def html_text(text: str) -> str:
-    """Text inside an HTML tag of a rich message."""
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-
-
-def latest_line(reasoning: str, width: int = 120) -> str:
-    """The line the model is thinking right now, cut to its last `width` characters."""
-    lines = [line.strip(" \t-*#>`") for line in reasoning[-2000:].splitlines()]
-    line = re.sub(r"\*\*|__|`", "", next((line for line in reversed(lines) if line), ""))
-    if len(line) > width:
-        line = "…" + line[-width:].split(" ", 1)[-1]
-    return line
-
-
 class Draft(threading.Thread):
     """The answer as it's being written, shown with Telegram's streaming preview
-    (sendRichMessageDraft), with a Stop button. Until text arrives it shows what is happening:
-    the steps taken so far (searches, pages, Python), then Telegram's animated thinking block
-    with the current activity and a timer, and the line the model is thinking right now. A draft
-    lasts 30 s, so it is resent while nothing changes. If Telegram refuses drafts, falls back
-    to "typing…" and a status message."""
+    (sendRichMessageDraft), with a Stop button. Until text arrives it shows Telegram's animated
+    thinking block with a timer. A draft lasts 30 s, so it is resent while nothing changes. If
+    Telegram refuses drafts, falls back to "typing…"."""
     INTERVAL, TICK, REFRESH = 1.0, 2.0, 20.0
 
     def __init__(self, tg, chat_id: int):
         super().__init__(daemon=True, name=f"draft-{chat_id}")
         self.tg, self.chat_id = tg, chat_id
         self.id = random.randint(1, 2**31 - 1)
-        self.text, self.status, self.reasoning = "", "", ""
-        self.steps: list[str] = []
+        self.text = ""
         self.started = time.monotonic()
         self.works, self.shown = True, False
-        self.status_id = None   # the fallback status message
         self.done = threading.Event()
         self.changed = threading.Event()
 
     def stream(self, kind: str, text: str):
-        """Called from the agent while the model writes: the answer, or its thinking, so far."""
-        if kind == "text" and text != self.text:
-            self.text, self.status = text, ""
+        """Called from the agent while the model writes: the answer so far, or its thinking (a
+        new step: text written before a tool call is replaced by the thinking block again)."""
+        new = text if kind == "text" else ""
+        if new != self.text:
+            self.text = new
             self.changed.set()
-        elif kind == "thinking":
-            self.reasoning, self.status = text, ""   # thinking again: the step before has finished
-            self.changed.set()
-
-    def set_status(self, line: str):
-        """A tool started (or the conversation is being summarized)."""
-        self.text, self.status, self.reasoning = "", line, ""
-        self.steps.append(line)
-        if self.works:
-            return self.changed.set()
-        if self.status_id:
-            self.tg.quiet("editMessageText", chat_id=self.chat_id, message_id=self.status_id, text=line[:200])
-        else:
-            sent = self.tg.quiet("sendMessage", chat_id=self.chat_id, text=line[:200], disable_notification=True)
-            self.status_id = sent and sent.get("message_id")
 
     def markdown(self) -> str:
         if self.text:
             return self.text[-RICH_LIMIT:]
         seconds = int(time.monotonic() - self.started)
         clock = f"{seconds // 60}m {seconds % 60}s" if seconds >= 60 else f"{seconds}s"
-        done = self.steps[:-1] if self.status else self.steps
-        runs: list[list] = []   # the same step again (a retry) is one line, "×2"
-        for step in done:
-            if runs and runs[-1][0] == step:
-                runs[-1][1] += 1
-            else:
-                runs.append([step, 1])
-        parts = ["\n".join(f"- {plain(step)}{f' ×{n}' if n > 1 else ''}" for step, n in runs[-6:])] if runs else []
-        parts.append(f"<tg-thinking>{html_text(self.status or 'Thinking')} · {clock}</tg-thinking>")
-        if thought := latest_line(self.reasoning):
-            parts.append(f"_{plain(thought)}_")
-        return "\n\n".join(parts)
+        return f"<tg-thinking>Thinking · {clock}</tg-thinking>"
 
     def run(self):
         last = 0.0
@@ -136,8 +88,6 @@ class Draft(threading.Thread):
                     elif not self.shown:   # later failures pass (a half-written answer may not parse)
                         log.info("Telegram refused a streaming preview (%s); showing typing… instead", e)
                         self.works = False
-                        if self.status:
-                            self.set_status(self.status)
                         continue
             self.done.wait(self.INTERVAL)
 
@@ -146,8 +96,6 @@ class Draft(threading.Thread):
         self.done.set()
         if self.is_alive():
             self.join(timeout=10)
-        if self.status_id:
-            self.tg.quiet("deleteMessage", chat_id=self.chat_id, message_id=self.status_id)
 
 
 class Worker(threading.Thread):
@@ -189,7 +137,7 @@ class Worker(threading.Thread):
                     self.handle(item)
             except Exception:
                 log.exception("chat %s: unexpected error", self.chat_id)
-                self.bot.tg.quiet("sendMessage", chat_id=self.chat_id, text="⚠️ Internal error; see the terminal.")
+                self.bot.tg.quiet("sendMessage", chat_id=self.chat_id, text="Internal error; see the terminal.")
 
     def change_conversation(self, action: str, conversation_id: str = ""):
         old = self.chat.conversation()
@@ -197,7 +145,7 @@ class Worker(threading.Thread):
             if not old.messages:
                 return self.bot.tg.send(self.chat_id, "This conversation is still empty — just write.")
             self.chat.new_conversation()
-            self.bot.tg.send(self.chat_id, "🆕 New conversation.")
+            self.bot.tg.send(self.chat_id, "New conversation.")
         else:
             conv = self.chat.switch(conversation_id)
             if not conv:
@@ -205,7 +153,7 @@ class Worker(threading.Thread):
             last = next((m["content"] for m in reversed(conv.messages)
                          if m["role"] == "assistant" and isinstance(m.get("content"), str) and m["content"].strip()), "")
             preview = f"\n\nLast reply:\n{last[:300]}{'…' if len(last) > 300 else ''}" if last else ""
-            self.bot.tg.send(self.chat_id, f"↩️ Back in “{summary_title(self.chat, conv.id)}”.{preview}")
+            self.bot.tg.send(self.chat_id, f"Back in “{summary_title(self.chat, conv.id)}”.{preview}")
         if self.bot.config.sandbox.enabled and old.id != self.chat.conversation().id:
             threading.Thread(target=sandbox.get(self.bot.config.sandbox).remove,
                              args=(f"{self.chat_id}-{old.id}",), daemon=True).start()
@@ -253,16 +201,16 @@ class Worker(threading.Thread):
         begin = time.time()
         outcome, rich = "answered", True
         try:
-            answer = agent.run(self.bot.config, model, conv, self.bot.tools, turn, self.request, draft.set_status, draft.stream)
+            answer = agent.run(self.bot.config, model, conv, self.bot.tools, turn, self.request, draft.stream)
             reply = answer or "(empty answer — try again, or /new)"
         except llm.Cancelled:
             # keep what was already written: the draft vanishes once a message is sent
             reply, outcome = (f"{draft.text}\n\n_(stopped)_" if draft.text else "Stopped."), "stopped"
         except llm.Unreachable:
-            reply, outcome, rich = (f"⚠️ Can't reach the model server for {model.name} ({model.base_url}). Is it running? "
+            reply, outcome, rich = (f"Can't reach the model server for {model.name} ({model.base_url}). Is it running? "
                                     "Send your message again when it is."), "model server unreachable", False
         except llm.LLMError as e:
-            reply, outcome, rich = f"⚠️ Model error ({model.name}): {self.bot.redact(str(e))[:500]}", "model error", False
+            reply, outcome, rich = f"Model error ({model.name}): {self.bot.redact(str(e))[:500]}", "model error", False
             log.warning("model error: %s", e)
         finally:
             draft.finish()
@@ -337,12 +285,12 @@ class Bot:
             items = w.chat.conversations()
             if not items:
                 return self.tg.send(chat_id, "No earlier conversations yet.")
-            rows = [[(f"{'▶ ' if s.id == current else ''}{when(s.id)} · {s.title[:40]}", f"s:{s.id}")] for s in items]
+            rows = [[(f"{when(s.id)} · {s.title[:40]}{' (current)' if s.id == current else ''}", f"s:{s.id}")] for s in items]
             return self.buttons(chat_id, "Your conversations (newest first). Tap one to continue it:", rows)
         if cmd == "/model":
             current = w.model().name
             names = list(self.config.models)
-            rows = [[(f"{'▶ ' if n == current else ''}{n}", f"m:{i}")] for i, n in enumerate(names)]
+            rows = [[(f"{n}{' (current)' if n == current else ''}", f"m:{i}")] for i, n in enumerate(names)]
             return self.buttons(chat_id, f"Model: {current}. Switch to:", rows)
         if cmd == "/status":
             return self.tg.send(chat_id, self.status(w))
@@ -357,14 +305,14 @@ class Bot:
         from lobsta.llm import list_models
         model, conv = w.model(), w.chat.conversation()
         try:
-            server = "✓ reachable" if model.model in list_models(model.base_url, model.api_key, timeout=4) else \
-                "⚠️ reachable, but it doesn't list this model"
+            server = "reachable" if model.model in list_models(model.base_url, model.api_key, timeout=4) else \
+                "reachable, but it doesn't list this model"
         except Exception:
-            server = "✗ not reachable"
+            server = "not reachable"
         files = sum(1 for p in conv.workspace.rglob("*") if p.is_file())
         title = summary_title(w.chat, conv.id) if conv.messages else "new"
         return "\n".join([
-            f"🦞 lobsta {__version__}",
+            f"lobsta {__version__}",
             f"Model: **{model.name}**",
             f"Server: {server} ({model.base_url})",
             f"Conversation: {title} · {len(conv.messages)} messages · {files} files",
@@ -389,7 +337,7 @@ class Bot:
                 note = f"Model: {names[int(value)]}"
         self.tg.quiet("answerCallbackQuery", callback_query_id=cb["id"], **({"text": note} if note else {}))
         if note:   # replace the buttons with the choice
-            self.tg.quiet("editMessageText", chat_id=chat_id, message_id=cb["message"]["message_id"], text=f"✓ {note}")
+            self.tg.quiet("editMessageText", chat_id=chat_id, message_id=cb["message"]["message_id"], text=note)
         elif kind == "s":
             self.tg.quiet("deleteMessage", chat_id=chat_id, message_id=cb["message"]["message_id"])
 
@@ -414,7 +362,7 @@ class Bot:
                 result = self.access.pair(user_id, text.partition(" ")[2])
                 log.info("pairing attempt by Telegram user %s: %s", user_id, result)
                 if result == "paired":
-                    self.tg.send(chat_id, "Paired. 🦞\n\n" + self.help())
+                    self.tg.send(chat_id, "Paired.\n\n" + self.help())
             else:
                 log.info("ignored a message from unpaired Telegram user %s", user_id)
             return
@@ -424,9 +372,6 @@ class Bot:
         elif text.startswith("/"):
             self.command(msg, text, w)
         else:
-            if w.busy or not w.inbox.empty():   # it's answered after the current reply: show it arrived
-                self.tg.quiet("setMessageReaction", chat_id=chat_id, message_id=msg["message_id"],
-                              reaction=[{"type": "emoji", "emoji": "👀"}])
             w.inbox.put(msg)
 
     def janitor(self):

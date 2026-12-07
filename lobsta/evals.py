@@ -69,8 +69,7 @@ def run(config: Config, model_name: str | None, only: list[str] | None = None) -
                                 send_file=lambda p, c: sent.append(p.name))
             start = time.time()
             try:
-                answer = agent.run(config, model, conv, tools, turn, [], lambda s: None,
-                                   lambda kind, text: None)   # streamed, as in Telegram
+                answer = agent.run(config, model, conv, tools, turn, [], lambda kind, text: None)   # streamed, as in Telegram
             except llm.LLMError as e:
                 answer, error = "", str(e)
             else:

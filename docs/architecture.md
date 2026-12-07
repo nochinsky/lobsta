@@ -33,8 +33,7 @@ sent to it, with a clear reply, until it is up. Keep it running with `tmux`/`scr
    users are dropped (a `/pair CODE` from an unpaired user is checked against `pairing-code`).
 2. Commands and taps are handled at once in the poll thread (`/stop` must work mid-answer).
    Messages — and conversation changes from `/new` and `/sessions` — go to the chat's `Worker`
-   queue, so each chat is processed in order while different chats run in parallel. A message
-   that has to wait for the current answer gets a 👀 reaction, so it's seen to have arrived.
+   queue, so each chat is processed in order while different chats run in parallel.
 3. The worker saves photos/files into the conversation's `workspace/`, appends the user message
    to `history.jsonl`, and calls `agent.run` with the chat's model.
 4. `agent.run` first compacts the conversation if it no longer fits its budget (see
@@ -51,14 +50,13 @@ sent to it, with a clear reply, until it is up. Keep it running with `tmux`/`scr
    not re-run; the model is told to use the earlier result.
 6. Model replies are streamed (`stream: true`; `llm.Stream` rebuilds text, reasoning and tool
    calls from the chunks). A `Draft` shows them with `sendRichMessageDraft`, Telegram's
-   streaming preview, about once a second. Until text arrives it shows the turn's progress: the
-   steps done so far ("🔎 …", "📖 …"), Telegram's animated thinking block with the current
-   activity and a timer, and the line the model is thinking right now (from its reasoning).
+   streaming preview, about once a second. Until text arrives it shows Telegram's animated
+   thinking block with a timer, and nothing else.
    Its Stop button sends `stopped_message_generation`, handled like `/stop`. The answer is then
    sent with `sendRichMessage` (Markdown with headings, tables and math, up to 32,768
    characters), falling back to HTML if Telegram refuses it. A network error or rate limit is
    retried for about a minute instead, so a finished answer isn't lost to a short outage.
-   Where drafts are refused, "typing…" and an edited status message stand in.
+   Where drafts are refused, "typing…" stands in.
 
 ## Harness design (conversation first)
 

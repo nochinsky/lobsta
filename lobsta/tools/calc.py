@@ -52,5 +52,4 @@ TOOL = Tool(
                 "Supports + - * / // % **, parentheses and common math functions. Use it for any arithmetic.",
     parameters={"type": "object", "properties": {"expression": {"type": "string"}}, "required": ["expression"]},
     run=lambda args, turn: repr(evaluate(str(args.get("expression", "")))),
-    label=lambda args: f"🧮 {str(args.get('expression', ''))[:80]}",
 )

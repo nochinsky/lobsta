@@ -162,11 +162,11 @@ def tools(config) -> list[Tool]:
              "is a fresh process: print() results and save anything needed later to files.",
              {"type": "object", "properties": {"code": {"type": "string", "description": "Python 3 source"}},
               "required": ["code"]},
-             python, lambda a: "🐍 Python"),   # code says little at a glance; the thinking line says why
+             python),
         Tool("send_file",
              "Send a file from /workspace to the user (images appear as photos). Use it for charts and files you made.",
              {"type": "object", "properties": {
                  "path": {"type": "string", "description": "Path inside /workspace, e.g. chart.png"},
                  "caption": {"type": "string"}}, "required": ["path"]},
-             send_file, lambda a: f"📎 {a.get('path', '')}"),
+             send_file),
     ]

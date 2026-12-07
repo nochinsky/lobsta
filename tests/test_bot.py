@@ -131,19 +131,16 @@ class BotFlow(unittest.TestCase):
         self.assertTrue(drafts and all(p["can_stop"] for p in drafts))
         self.assertIn("Thinking", drafts[0]["rich_message"]["markdown"])
 
-    def test_a_message_that_has_to_wait_gets_a_reaction(self):
+    def test_a_message_that_has_to_wait_is_answered_next(self):
         from lobsta import tools as toolbox
         self.pair()
         w = self.bot.worker(USER)
-        self.deliver(message(USER, "first"))   # idle: answered right away, no reaction
-        self.assertTrue(self.tg.wait_for(lambda t: t == "The answer is 42."), self.tg.sent)
-        self.assertNotIn("setMessageReaction", [m for m, _ in self.tg.calls])
         w.turn = toolbox.Turn(chat_id=USER, workspace=Path(self.tmp.name), sandbox_key="k", send_file=None)
+        self.deliver(message(USER, "first"))
         self.deliver(message(USER, "second"))
-        reactions = [p for m, p in self.tg.calls if m == "setMessageReaction"]
-        self.assertEqual(reactions[0]["reaction"], [{"type": "emoji", "emoji": "👀"}])
-        self.assertTrue(self.tg.wait_for(lambda t: t == "The answer is 42." and len(self.tg.rich) == 2), self.tg.sent)
         w.turn = None
+        self.assertTrue(self.tg.wait_for(lambda t: t == "The answer is 42." and len(self.tg.rich) == 2), self.tg.sent)
+        self.assertNotIn("setMessageReaction", [m for m, _ in self.tg.calls])   # no emoji
 
     def test_stop_button_on_the_draft(self):
         from lobsta import tools as toolbox
@@ -156,7 +153,7 @@ class BotFlow(unittest.TestCase):
         self.assertTrue(w.turn.cancelled.is_set())
         w.turn = None
 
-    def test_draft_falls_back_to_a_status_message(self):
+    def test_draft_falls_back_to_typing(self):
         from lobsta.bot import Draft
         from lobsta.telegram import TelegramError
 
@@ -174,34 +171,21 @@ class BotFlow(unittest.TestCase):
         while draft.works and time.time() < end:
             time.sleep(0.05)
         self.assertFalse(draft.works)
-        draft.set_status("🔎 searching")
         draft.finish()
-        methods = [m for m, _ in tg.calls]
-        self.assertIn("sendChatAction", methods)
-        self.assertEqual([p["text"] for m, p in tg.calls if m == "sendMessage"], ["🔎 searching"])
-        self.assertEqual(methods[-1], "deleteMessage")
+        self.assertIn("sendChatAction", [m for m, _ in tg.calls])
+        self.assertNotIn("sendMessage", [m for m, _ in tg.calls])
 
-    def test_draft_shows_steps_activity_and_thinking(self):
-        from lobsta.bot import Draft, latest_line
+    def test_draft_shows_thinking_until_text(self):
+        from lobsta.bot import Draft
         draft = Draft(FakeTelegram(), USER)
         self.assertEqual(draft.markdown(), "<tg-thinking>Thinking · 0s</tg-thinking>")
-        draft.stream("thinking", "Plan.\nThe user wants **today's** price; check two sources")
-        self.assertEqual(draft.markdown(), "<tg-thinking>Thinking · 0s</tg-thinking>\n\n"
-                                           "_The user wants today's price; check two sources_")
-        draft.set_status("🔎 btc price <today>")   # a tool runs: it's the current activity, escaped
-        self.assertEqual(draft.markdown(), "<tg-thinking>🔎 btc price &lt;today&gt; · 0s</tg-thinking>")
-        draft.stream("thinking", "Coindesk says")   # thinking again: the search is a finished step
+        draft.stream("thinking", "Plan: search first")   # the model's thinking is not shown
         draft.started -= 75
-        self.assertEqual(draft.markdown(), "- 🔎 btc price \\<today\\>\n\n<tg-thinking>Thinking · 1m 15s</tg-thinking>"
-                                           "\n\n_Coindesk says_")
-        draft.stream("text", "It's **$1**.")   # the answer replaces everything
-        self.assertEqual(draft.markdown(), "It's **$1**.")
-        self.assertEqual(latest_line("x\n" + "word " * 60), "…" + ("word " * 24).strip())
-        draft = Draft(FakeTelegram(), USER)   # the same step twice in a row is one line
-        for step in ("🐍 Python", "🐍 Python", "🔎 q"):
-            draft.set_status(step)
-        draft.stream("thinking", "")
-        self.assertTrue(draft.markdown().startswith("- 🐍 Python ×2\n- 🔎 q\n\n"), draft.markdown())
+        self.assertEqual(draft.markdown(), "<tg-thinking>Thinking · 1m 15s</tg-thinking>")
+        draft.stream("text", "Let me check.")   # the answer replaces it
+        self.assertEqual(draft.markdown(), "Let me check.")
+        draft.stream("thinking", "It says $1")   # a new step after a tool call: thinking again
+        self.assertEqual(draft.markdown(), "<tg-thinking>Thinking · 1m 15s</tg-thinking>")
 
     def test_model_buttons(self):
         self.pair()
@@ -216,7 +200,7 @@ class BotFlow(unittest.TestCase):
         self.pair()
         self.deliver(tap(USER, "m:1"))
         self.deliver(message(USER, "hello?"))
-        self.assertTrue(self.tg.wait_for(lambda t: t.startswith("⚠️ Can't reach the model server for down")), self.tg.sent)
+        self.assertTrue(self.tg.wait_for(lambda t: t.startswith("Can't reach the model server for down")), self.tg.sent)
 
     def test_sessions(self):
         self.pair()
@@ -225,13 +209,13 @@ class BotFlow(unittest.TestCase):
         self.ask("first topic")
         first = self.bot.workers[USER].chat.conversation().id
         self.deliver(message(USER, "/new"))
-        self.assertTrue(self.tg.wait_for(lambda t: t == "🆕 New conversation."))
+        self.assertTrue(self.tg.wait_for(lambda t: t == "New conversation."))
         self.deliver(message(USER, "/new"))
         self.assertTrue(self.tg.wait_for(lambda t: t.startswith("This conversation is still empty")))
         self.deliver(message(USER, "/sessions"))
         self.assertEqual(self.tg.keyboards()[-1], [f"s:{first}"])
         self.deliver(tap(USER, f"s:{first}"))
-        self.assertTrue(self.tg.wait_for(lambda t: t.startswith("↩️ Back in “first topic”")), self.tg.sent)
+        self.assertTrue(self.tg.wait_for(lambda t: t.startswith("Back in “first topic”")), self.tg.sent)
         self.assertEqual(self.bot.workers[USER].chat.conversation().id, first)
         self.assertIn("The answer is 42.", self.tg.sent[-1][1])
 
@@ -240,7 +224,7 @@ class BotFlow(unittest.TestCase):
         self.deliver(message(USER, "/status"))
         status = self.tg.sent[-1][1]
         self.assertIn("Model: **fake**", status)
-        self.assertIn("Server: ✓ reachable", status)
+        self.assertIn("Server: reachable", status)
         self.deliver(message(USER, "/help"))
         for cmd in ("/new", "/sessions", "/model", "/stop", "/status"):
             self.assertIn(cmd, self.tg.sent[-1][1])

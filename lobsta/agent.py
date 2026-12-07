@@ -3,7 +3,6 @@ until it answers in plain text (or max_steps is reached)."""
 from __future__ import annotations
 
 import base64
-import json
 import mimetypes
 import time
 from pathlib import Path
@@ -189,12 +188,12 @@ def _transcript(msgs: list[dict], limit: int) -> str:
     return out[-limit:]   # only if the user's messages alone don't fit
 
 
-def compact(model: Model, conv: Conversation, request_box: list, status: Callable[[str], None]) -> bool:
+def compact(model: Model, conv: Conversation, request_box: list) -> bool:
     """When the conversation since the latest summary no longer fits the budget, summarize all
     but its latest turns with the model; the summary is stored in the history (nothing is
     deleted). A small context keeps a local model accurate and fast, and since this happens
     once per budget's worth of conversation, the server can reuse its cache in between.
-    status is told once the request is in request_box (where it can be cancelled), before it's sent."""
+    The request is put in request_box, where it can be cancelled."""
     budget = _budget(model)
     if sum(_size(m) for m in _prepared(conv, model)) <= budget:
         return False
@@ -217,7 +216,6 @@ def compact(model: Model, conv: Conversation, request_box: list, status: Callabl
     prompt += "\n\nConversation:\n" + _transcript(older, int(model.context * 0.75 * 3))
     request = llm.Request()
     request_box[:] = [request]
-    status("🗜 Summarizing the earlier conversation")
     try:
         reply = llm.chat(model, [{"role": "user", "content": prompt}], [], request)
     except llm.Cancelled:
@@ -232,11 +230,11 @@ def compact(model: Model, conv: Conversation, request_box: list, status: Callabl
 
 
 def run(config: Config, model: Model, conv: Conversation, tools: dict, turn: toolbox.Turn,
-        request_box: list, status: Callable[[str], None], stream: Callable[[str, str], None] | None = None) -> str:
+        request_box: list, stream: Callable[[str, str], None] | None = None) -> str:
     """Process the conversation's latest user message; returns the final answer text. With
     stream, model replies are streamed to it as they're written (see llm.Stream)."""
     schemas = [t.schema() for t in tools.values()]
-    compact(model, conv, request_box, status)
+    compact(model, conv, request_box)
     seen: dict[str, int] = {}   # identical calls in this turn: small models can loop on them
     for step in range(config.max_steps):
         if turn.cancelled.is_set():
@@ -259,17 +257,11 @@ def run(config: Config, model: Model, conv: Conversation, tools: dict, turn: too
             if turn.cancelled.is_set():
                 raise llm.Cancelled()
             name, raw = call["function"]["name"], call["function"]["arguments"]
-            tool = tools.get(name)
-            try:
-                label = tool.label(json.loads(raw)) if tool else ""
-            except Exception:
-                label = ""
             key = f"{name}:{raw}"
             seen[key] = seen.get(key, 0) + 1
             if seen[key] > 1:
                 result = "Error: you already made this exact call in this turn; use its result, try something different, or answer."
             else:
-                status(label or f"🔧 {name}")
                 result = toolbox.call(tools, name, raw, turn)
             conv.append({"role": "tool", "tool_call_id": call["id"], "content": result})
     conv.append({"role": "user", "content": "[system: step limit reached; summarize what you found so far]"})
