@@ -38,8 +38,9 @@ class Model:
 @dataclass
 class Sandbox:
     enabled: bool = True
-    image: str = "lobsta-sandbox:1"
+    image: str = "lobsta-sandbox:2"
     memory: str = "2g"
+    disk: str = "5g"           # /workspace's limit
     cpus: float = 2
     timeout: int = 120
     idle_minutes: int = 15
@@ -133,6 +134,8 @@ def load(home: Path = HOME) -> Config:
         raise ConfigError("no [models.*] in config.toml; run: lobsta setup")
 
     sb = raw.get("sandbox", {})
+    if sb.get("image") == "lobsta-sandbox:1":   # the old default: its image has no firewall
+        sb = {k: v for k, v in sb.items() if k != "image"}
     sandbox = Sandbox(**{k: v for k, v in sb.items() if k in Sandbox.__dataclass_fields__})
     s = raw.get("search", {})
     # Before 0.5 there were also brave and searxng; such configs now use Exa (their keys are ignored).

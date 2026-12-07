@@ -1,7 +1,9 @@
 """Unit tests (no network): formatting, calc, access, config, storage, history window, setup output."""
 import json
+import os
 import tempfile
 import threading
+import time
 import tomllib
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -440,10 +442,23 @@ class SearchProviders(unittest.TestCase):
             redirect.redirect_request(None, None, 302, "Found", {}, "http://127.0.0.1:8080/")
 
 
-FAKE_PODMAN = """import json, sys
+FAKE_PODMAN = """import json, os, sys, time
 args = sys.argv[1:]
 with open(sys.argv[0] + ".log", "a") as f:
     f.write(json.dumps(args) + "\\n")
+state = sys.argv[0] + ".workspace"
+if args[0] == "run":   # remember the workspace, as a real container would mount it
+    open(state, "w").write(args[args.index("-v") + 1].split(":")[0])
+if args[0] == "exec" and "cat" in args:
+    print("nameserver 169.254.1.1\\nnameserver 10.255.255.254\\nnameserver fd00::1")
+if args[0] == "exec" and "nft" in args:
+    open(sys.argv[0] + ".nft", "w").write(sys.stdin.read())
+    sys.exit(int(os.environ.get("FAKE_NFT_FAILS", "0")))
+if args[0] == "exec" and "python" in args:   # the code: write 2 KB, then keep running
+    sys.stdin.read()
+    open(os.path.join(open(state).read(), "big"), "wb").write(b"x" * 2048)
+    print("writing", flush=True)
+    time.sleep(10)
 sys.exit(1 if args[0] == "inspect" else 0)
 """
 
@@ -510,10 +525,62 @@ class SandboxContainer(unittest.TestCase):
             Box(Sandbox(), command=f"{sys.executable} {fake}").ensure("1-x", Path(d) / "ws")
             calls = [json.loads(line) for line in (Path(d) / "podman.log").read_text().splitlines()]
             run = next(c for c in calls if c[0] == "run")
-            for flag in ("--userns=keep-id", "--init", "HOME=/tmp", "no-new-privileges"):
+            for flag in ("--userns=keep-id", "--init", "HOME=/tmp", "no-new-privileges", "--read-only"):
                 self.assertIn(flag, run)
             self.assertEqual(run[run.index("--cap-drop") + 1], "ALL")
+            self.assertEqual(run[run.index("--ulimit") + 1], f"fsize={5 * 1024 ** 3}")
             self.assertEqual(run[run.index("-v") + 1], f"{(Path(d) / 'ws').resolve()}:/workspace")
+            nft = next(c for c in calls if "nft" in c)
+            self.assertEqual(nft[:5], ["exec", "-i", "--user", "0:0", "--privileged"], "set up as root, before any code")
+            rules = (Path(d) / "podman.nft").read_text()
+            self.assertIn("ip daddr { 169.254.1.1, 10.255.255.254 } meta l4proto { udp, tcp } th dport 53 accept", rules)
+            self.assertIn("ip6 daddr { fd00::1 } meta l4proto", rules)
+            self.assertIn("192.168.0.0/16", rules)
+            self.assertIn("fc00::/7", rules)
+
+    def test_no_container_is_left_without_its_firewall(self):
+        import os
+        import sys
+        from unittest import mock
+        from lobsta.tools.sandbox import Sandbox as Box, SandboxError
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"FAKE_NFT_FAILS": "1"}):
+            fake = Path(d) / "podman"
+            fake.write_text(FAKE_PODMAN)
+            with self.assertRaisesRegex(SandboxError, "firewall.*lobsta sandbox build"):
+                Box(Sandbox(), command=f"{sys.executable} {fake}").ensure("1-x", Path(d) / "ws")
+            calls = [json.loads(line) for line in (Path(d) / "podman.log").read_text().splitlines()]
+            self.assertEqual(calls[-1], ["rm", "-f", "lobsta-1-x"])
+
+    def test_code_is_stopped_when_the_workspace_outgrows_its_limit(self):
+        import sys
+        from unittest import mock
+        from lobsta.tools import sandbox
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(sandbox, "CHECK_EVERY", 0.2):
+            fake = Path(d) / "podman"
+            fake.write_text(FAKE_PODMAN)
+            box = sandbox.Sandbox(Sandbox(disk="1k"), command=f"{sys.executable} {fake}")
+            start = time.time()
+            out = box.run_python("1-x", Path(d) / "ws", "write a lot")
+            self.assertLess(time.time() - start, 8)
+            self.assertIn("[stopped: /workspace grew past its 1k limit", out)
+            calls = [json.loads(line) for line in (Path(d) / "podman.log").read_text().splitlines()]
+            code = next(c for c in calls if "python" in c)
+            self.assertEqual(code[:4], ["exec", "-i", "--user", f"{os.getuid()}:{os.getgid()}"], "code runs as the user")
+            self.assertIn(["exec", "--user", f"{os.getuid()}:{os.getgid()}", "lobsta-1-x", "sh", "-c", "kill -9 -1"],
+                          calls, "what it left running is stopped")
+
+    def test_sizes(self):
+        from lobsta.tools.sandbox import size
+        self.assertEqual([size("5g"), size("500M"), size("2kb"), size("1024")], [5 << 30, 500 << 20, 2048, 1024])
+
+    def test_the_old_default_image_moves_to_the_new_one(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            (home / "config.toml").write_text('[models.m]\nbase_url = "http://x/v1"\nmodel = "m"\n'
+                                              '[sandbox]\nimage = "lobsta-sandbox:1"\n')
+            (home / "telegram-token").write_text("t")
+            from lobsta import config
+            self.assertEqual(config.load(home).sandbox.image, "lobsta-sandbox:2")
 
 
 class Conversations(unittest.TestCase):

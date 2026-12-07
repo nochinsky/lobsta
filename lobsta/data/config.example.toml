@@ -36,8 +36,9 @@ provider = "exa"                       # exa | none
 # ---- Sandbox: the python tool runs in a rootless Podman container per conversation (with internet) ----
 [sandbox]
 enabled = true                         # false: no python; a calculator tool instead
-image = "lobsta-sandbox:1"             # lobsta sandbox build
+image = "lobsta-sandbox:2"             # lobsta sandbox build
 memory = "2g"
+disk = "5g"                            # /workspace's limit (the rest of the system is read-only)
 cpus = 2
 timeout = 120                          # seconds per python call
 idle_minutes = 15                      # remove idle containers (files stay)

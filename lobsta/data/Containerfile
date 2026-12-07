@@ -1,9 +1,10 @@
 # lobsta sandbox: the Linux environment the model's python tool runs in (rootless Podman).
-# Build: lobsta sandbox build   (tag from config.toml, default lobsta-sandbox:1)
+# Build: lobsta sandbox build   (tag from config.toml, default lobsta-sandbox:2)
+# nftables: lobsta sets up the container's firewall with it (no local network) before code runs.
 FROM python:3.13-slim
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends curl ca-certificates git jq unzip zip procps file less \
+ && apt-get install -y --no-install-recommends curl ca-certificates git jq unzip zip procps file less nftables \
  && rm -rf /var/lib/apt/lists/*
 
 RUN pip install --no-cache-dir \

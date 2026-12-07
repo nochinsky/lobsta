@@ -3,6 +3,23 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); before 1.0,
 minor versions may change the config format (old formats keep loading where possible).
 
+## 0.6.0 — 2026-12-07
+
+After updating, run `lobsta sandbox build` once: Python needs the new sandbox image
+(`lobsta-sandbox:2`). The old one can go: `podman rmi lobsta-sandbox:1`.
+
+### Security
+- The Python sandbox can no longer reach your computer or your local network. It could open
+  your router's admin page, and any other device on your network with a web page. A firewall
+  inside the container, set up before any code runs and out of the code's reach, now refuses
+  local, private and link-local addresses. The internet works as before (pip, downloads, APIs).
+- The sandbox could fill your disk: what the code wrote, inside the container or in the
+  conversation's files, had no limit. The container's system is now read-only (temporary
+  files are in memory), and a conversation's files are limited to 5 GB: code that goes past
+  that is stopped. Change it with `disk` under `[sandbox]`.
+- Processes that code started in the background kept running (and could keep writing) after
+  its run. They are now stopped when the run ends.
+
 ## 0.5.10 — 2026-12-07
 
 ### Added

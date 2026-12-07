@@ -133,12 +133,28 @@ non-empty conversations (title = first message) as buttons; switching only chang
 ## Sandbox
 
 One rootless Podman container per conversation (`lobsta-<chat>-<conversation>`), started on
-the first python call from `lobsta-sandbox:1` with the workspace bind-mounted at `/workspace`,
-with internet. It runs as the host user (`--userns=keep-id`, so files it writes stay yours)
-with all capabilities dropped and `HOME=/tmp` (pip falls back to a user install).
-Code runs via `podman exec … timeout -k 5 <n> python -`; `/stop` kills it. Containers idle for
-`idle_minutes`, or of a conversation you leave, are removed; files stay. Each call is a fresh
-process (state lives in files). Setup pulls the published image
+the first python call from `lobsta-sandbox:2` with the workspace bind-mounted at `/workspace`.
+Code runs as the host user (`--userns=keep-id`, so files it writes stay yours) with all
+capabilities dropped, via `podman exec --user <you> … timeout -k 5 <n> python -`; `/stop`
+kills it. Containers idle for `idle_minutes`, or of a conversation you leave, are removed;
+files stay. Each call is a fresh process (state lives in files): when it ends, whatever it
+left running is killed (the container's idle main process runs as root, so it survives that).
+
+- **Network:** the internet, not this computer or the local network. Before any code runs,
+  lobsta loads nftables rules into the container's network namespace as root
+  (`podman exec --privileged`): outgoing traffic to loopback, private, CGNAT, link-local and
+  multicast addresses is refused, except DNS to the container's own resolvers. Code runs
+  without capabilities, so it can't change them. If the rules can't be loaded, the container
+  is removed and no code runs. Probed from inside: the router's admin page, the host's
+  services and the model server are refused; pip and HTTPS work.
+- **Disk:** the system is read-only (`--read-only`; /tmp, /var/tmp and /run are in memory and
+  count against `memory`, `HOME=/tmp` so pip installs there), so `/workspace` is the only
+  place on disk it can write. Its size is checked every second while code runs; code that
+  takes it past `disk` is stopped (deleting files to get under it is fine), and no single
+  file may be larger (`--ulimit fsize`).
+- **Limits:** `memory`, `cpus`, 512 processes, `timeout` seconds per run.
+
+Setup pulls the published image
 (`ghcr.io/nochinsky/lobsta-sandbox`) when available, else builds `lobsta/data/Containerfile`.
 
 ## Search

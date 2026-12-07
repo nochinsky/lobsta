@@ -41,13 +41,15 @@ Keys can also be given as `…_file` or `…_env`, like model API keys.
 
 ## Sandbox
 
-Python runs in a rootless Podman container per conversation, with internet access.
+Python runs in a rootless Podman container per conversation, with internet access but not
+the local network.
 
 | Setting | Default | |
 |---|---|---|
 | `enabled` | `true` | `false`: no Python; a calculator instead |
-| `image` | `"lobsta-sandbox:1"` | Built or downloaded by `lobsta sandbox build` |
-| `memory` | `"2g"` | Memory limit |
+| `image` | `"lobsta-sandbox:2"` | Built or downloaded by `lobsta sandbox build` |
+| `memory` | `"2g"` | Memory limit (includes `/tmp`, where pip installs packages) |
+| `disk` | `"5g"` | Size limit of the conversation's files (the rest of the system is read-only) |
 | `cpus` | `2` | CPU limit |
 | `timeout` | `120` | Seconds per Python run |
 | `idle_minutes` | `15` | Remove unused containers after this long (files stay) |

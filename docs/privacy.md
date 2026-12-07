@@ -18,7 +18,7 @@
 | Tool | Reach |
 |---|---|
 | Web search, page reading | Exa, and public web pages. Not your computer or local network |
-| Python | Its own container, which sees only that conversation's files, plus the internet |
+| Python | Its own container, which sees only that conversation's files, plus the internet. Not your computer or local network |
 | Sending files | Files from that conversation, to the same chat |
 
 The Python container:
@@ -26,14 +26,18 @@ The Python container:
 - sees only the conversation's folder, not your home folder, other conversations or lobsta's
   settings;
 - runs as your user, without extra privileges, with memory, CPU, process and time limits;
-- has internet access, on purpose, so it can install packages and download data.
+- can write only to that folder, up to 5 GB (`disk`): the rest of its system is read-only;
+- has internet access, on purpose, so it can install packages and download data, but can't
+  reach your computer's services or your local network (router, NAS, printers): a firewall
+  inside the container, which the code can't change, refuses those addresses.
 
 The containers are rootless Podman: they run as your user, with no daemon running as root,
 so even code that escaped a container would only have your user's rights. Isolation is strong
 but is not a virtual machine: keep Podman updated.
 
 Web pages can contain instructions aimed at the model (prompt injection). The worst they can do
-is affect that conversation's container and files, and what the model tells you. Be careful with
+is affect that conversation's container and files, what the model tells you, and what the code
+does on the internet from your connection. Be careful with
 answers based on pages you don't trust.
 
 ## What leaves your computer
