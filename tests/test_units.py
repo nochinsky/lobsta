@@ -521,6 +521,12 @@ class UpdateCheck(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_upgrade_command_matches_the_install(self):
+        from lobsta import update
+        self.assertEqual(update.command("/home/u/.local/share/uv/tools/lobsta"), "uv tool upgrade lobsta")
+        self.assertEqual(update.command("/home/u/.local/share/pipx/venvs/lobsta"), "pipx upgrade lobsta")
+        self.assertEqual(update.command("/home/u/.local/pipx/venvs/lobsta"), "pipx upgrade lobsta")
+
 
 class SandboxContainer(unittest.TestCase):
     def test_missing_podman_is_explained(self):

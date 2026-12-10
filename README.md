@@ -14,7 +14,7 @@ model, searches the web, reads pages, and runs Python for exact calculations, fi
 ## Requirements
 
 - Linux, or Windows with WSL2 ([guide](https://github.com/nochinsky/lobsta/blob/main/docs/windows.md))
-- Python 3.11 or newer, and [pipx](https://pipx.pypa.io) (Ubuntu: `sudo apt install pipx && pipx ensurepath`)
+- [uv](https://docs.astral.sh/uv/) (it brings Python 3.11 or newer if your system's is older)
 - A model server ([how to start and connect one](https://github.com/nochinsky/lobsta/blob/main/docs/models.md))
 - Podman, to run Python (optional: without it, lobsta uses a simple calculator)
 
@@ -24,9 +24,10 @@ model, searches the web, reads pages, and runs Python for exact calculations, fi
 curl -fsSL https://raw.githubusercontent.com/nochinsky/lobsta/main/install.sh | sh
 ```
 
-It installs what's missing (Python 3.11+, pipx and Podman, with `sudo`), then lobsta, then
-starts setup. Read it first if you like: the same URL without `| sh`. By hand, the same is
-`sudo apt install pipx podman`, then `pipx install lobsta`, then `lobsta`.
+It installs what's missing (uv, and Podman with `sudo`), then lobsta, then starts setup. Read
+it first if you like: the same URL without `| sh`. By hand, the same is
+[installing uv](https://docs.astral.sh/uv/getting-started/installation/) and
+`sudo apt install podman`, then `uv tool install --python '>=3.11' lobsta`, then `lobsta`.
 
 Setup walks you through:
 
@@ -74,8 +75,10 @@ lobsta checks for a new version once a day and says so when it starts, in `lobst
 and in `/status`. It never updates itself; to update:
 
 ```sh
-pipx upgrade lobsta
+uv tool upgrade lobsta
 ```
+
+(Installed with pipx? Then it's `pipx upgrade lobsta`, or run the installer again to move to uv.)
 
 Then stop lobsta (Ctrl+C) and start it again. Your settings and conversations are kept. If
 lobsta then says the sandbox image is missing, run `lobsta sandbox build`. What changed is in
@@ -88,7 +91,7 @@ curl -fsSL https://raw.githubusercontent.com/nochinsky/lobsta/main/uninstall.sh 
 ```
 
 It removes lobsta, its sandbox containers and image, then asks before deleting `~/.lobsta`
-(settings, bot token, paired accounts, conversations). Podman and pipx stay installed. The
+(settings, bot token, paired accounts, conversations). Podman and uv stay installed. The
 Telegram bot itself stays too: delete it with `/deletebot` to @BotFather.
 
 ## Documentation

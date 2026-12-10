@@ -18,7 +18,7 @@ python3 -m lobsta                            # run the bot (foreground)
 ```
 
 Linux only (Windows users run it in WSL2). On the maintainer's PC the checkout is in WSL's own
-filesystem, and the `lobsta` command is the released version installed with pipx: run the
+filesystem, and the `lobsta` command is the released version installed with uv: run the
 checkout with `python3 -m lobsta`, not `lobsta`.
 
 ## Rules

@@ -1,13 +1,14 @@
 #!/bin/sh
 # lobsta uninstaller. Removes lobsta's sandbox containers and image (Podman) and the lobsta
 # command, then asks before deleting ~/.lobsta (settings, bot token, paired accounts,
-# conversations). Podman, pipx and Python stay installed.
+# conversations). Podman and uv stay installed.
 #
 #   curl -fsSL https://raw.githubusercontent.com/nochinsky/lobsta/main/uninstall.sh | sh
 set -u
 
 say() { printf '%s\n' "$*"; }
 has() { command -v "$1" >/dev/null 2>&1; }
+PATH="$PATH:${XDG_BIN_HOME:-$HOME/.local/bin}"   # where the installer put uv
 home="${LOBSTA_HOME:-$HOME/.lobsta}"
 case "$home" in
     "" | / | "$HOME") say "LOBSTA_HOME is $home: that's not a lobsta folder; not touching it." >&2; exit 1 ;;
@@ -31,8 +32,11 @@ if has podman; then
     fi
 fi
 
-if has pipx && pipx list --short 2>/dev/null | grep -q '^lobsta '; then
-    pipx uninstall lobsta >/dev/null && say "Removed the lobsta command."
+if has uv && uv tool list 2>/dev/null | grep -q '^lobsta '; then
+    uv tool uninstall lobsta >/dev/null 2>&1 && say "Removed the lobsta command."
+fi
+if has pipx && pipx list --short 2>/dev/null | grep -q '^lobsta '; then   # older installs
+    pipx uninstall lobsta >/dev/null && say "Removed the lobsta command (pipx)."
 fi
 
 if [ -d "$home" ]; then

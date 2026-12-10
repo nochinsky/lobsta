@@ -1,9 +1,10 @@
 """Is there a newer lobsta? Asks PyPI at most once a day and remembers the answer in
-<home>/update-check. Only tells; upgrading stays your choice (pipx upgrade lobsta)."""
+<home>/update-check. Only tells; upgrading stays your choice (uv tool upgrade lobsta)."""
 from __future__ import annotations
 
 import json
 import re
+import sys
 import time
 import urllib.request
 from pathlib import Path
@@ -13,7 +14,14 @@ from lobsta.store import write_atomic
 
 URL = "https://pypi.org/pypi/lobsta/json"
 DAY = 24 * 3600
-COMMAND = "pipx upgrade lobsta"
+
+
+def command(prefix: str = sys.prefix) -> str:
+    """How to upgrade this install: uv, or pipx for older installs."""
+    return "pipx upgrade lobsta" if "/pipx/venvs/" in prefix else "uv tool upgrade lobsta"
+
+
+COMMAND = command()
 
 
 def _version(text: str) -> tuple[int, ...]:

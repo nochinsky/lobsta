@@ -3,6 +3,15 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); before 1.0,
 minor versions may change the config format (old formats keep loading where possible).
 
+## Unreleased
+
+### Changed
+- **lobsta installs with [uv](https://docs.astral.sh/uv/) instead of pipx.** uv brings its own
+  Python when the system's is older than 3.11, so the installer now works on Ubuntu 22.04,
+  Debian 11 and other systems where it used to stop. Running the installer again moves an
+  existing pipx install to uv; `pipx upgrade lobsta` keeps working for those who don't. Update
+  with `uv tool upgrade lobsta`.
+
 ## 0.6.1 — 2026-12-07
 
 ### Fixed
