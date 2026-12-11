@@ -3,14 +3,35 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); before 1.0,
 minor versions may change the config format (old formats keep loading where possible).
 
-## Unreleased
+## 0.6.2 — 2026-12-11
 
 ### Changed
+- **The model gets the date and time with your message, in an unambiguous form:**
+  `[Sent Friday, 11 December 2026, 14:32 UTC+02:00]` instead of the date in the system prompt
+  and `[Sent at 14:32 CET]`. Zone names like CST and IST each mean several zones; an offset
+  doesn't. It is the computer's timezone: if lobsta runs elsewhere (a server), start it with
+  `TZ` set to yours, e.g. `TZ=Europe/Berlin lobsta`. A custom `system.md` using `{date}` keeps
+  working.
+- **A shorter system prompt** (~120 words, was ~150). Each tool line now says only when to use
+  the tool; what it does is in the tool's own description, no longer said twice. Search also
+  says when not to: explanations, writing and advice come from what the model knows.
+  Calculations go through Python without "never in your head", which made the model
+  double-check things it was given. Measured with `lobsta eval --runs 3` on Qwen4-35B: 71 of 72
+  runs passed, against 67 of 69 before.
+- **Every search result gets its share of the space.** Results were cut as one block, so a long
+  first result could leave the ones after it with a quarter of their text. Short results are now
+  kept whole and the rest share the remaining space, empty "N/A" fields are dropped, and a cut
+  result says that fetching the URL reads more of it.
 - **lobsta installs with [uv](https://docs.astral.sh/uv/) instead of pipx.** uv brings its own
   Python when the system's is older than 3.11, so the installer now works on Ubuntu 22.04,
   Debian 11 and other systems where it used to stop. Running the installer again moves an
   existing pipx install to uv; `pipx upgrade lobsta` keeps working for those who don't. Update
   with `uv tool upgrade lobsta`.
+
+### Added
+- `lobsta eval`: a `date` case (the model knows what day it is), and `uses = [...]` for tools
+  that must all be used: the research case now has to read pages, not only search highlights.
+  24 cases.
 
 ## 0.6.1 — 2026-12-07
 

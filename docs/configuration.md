@@ -16,6 +16,9 @@ Everything lobsta keeps is in one folder, `~/.lobsta` (set `LOBSTA_HOME` to use 
 Restart lobsta after a change. An annotated example with every option:
 [`config.example.toml`](../lobsta/data/config.example.toml).
 
+The model is told the date and time in the computer's timezone. If lobsta runs somewhere other
+than where you are (a server), set yours when starting it: `TZ=Europe/Berlin lobsta`.
+
 ## Models
 
 One `[models.NAME]` section per model; see [Models and servers](models.md).

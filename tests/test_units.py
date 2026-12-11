@@ -442,6 +442,22 @@ class SearchProviders(unittest.TestCase):
         self.assertNotIn("cut", one)
         self.assertIn("characters omitted; print less ...]", clip("x" * 7000, hint="print less"))
 
+    def test_search_results_share_the_result_and_drop_empty_fields(self):
+        from lobsta.tools import MAX_RESULT, web
+        def hit(n, text):
+            return f"Title: t{n}\nURL: https://e.example/{n}\nPublished: N/A\nAuthor: N/A\nHighlights:\n{text}"
+        raw = "\n\n".join([hit(1, "a" * 11000), hit(2, "b" * 1500), hit(3, "c" * 4000), hit(4, "short")])
+        out = web.results(raw, MAX_RESULT)
+        self.assertLessEqual(len(out), MAX_RESULT)
+        self.assertEqual(out.count("Title: "), 4)
+        self.assertIn("b" * 1300, out, "a middle result keeps its share")
+        self.assertIn("Highlights:\nshort", out)
+        self.assertNotIn("N/A", out)
+        self.assertEqual(out.count("[... fetch the URL to read more]"), 2)
+        self.assertEqual(web.results("", MAX_RESULT), "")
+        self.assertEqual(web.results("Title: x\nURL: https://e.example\nPublished: 2026-01-02", MAX_RESULT),
+                         "Title: x\nURL: https://e.example\nPublished: 2026-01-02")
+
     def test_fetch_refuses_local_and_private_addresses(self):
         from lobsta.tools import web
         for url in ["http://127.0.0.1:8080/v1/models", "http://localhost/", "http://192.168.1.1/admin",
@@ -738,7 +754,22 @@ class Prompt(unittest.TestCase):
         self.assertLess(len(prompt.split()), 170, "keep the system prompt short")
         self.assertIn("qwen4", prompt)
         self.assertIn("python", prompt)
-        self.assertNotIn("calc", agent.system_prompt(config, model, {"python": 1}))
+        self.assertNotIn("use calc", agent.system_prompt(config, model, {"python": 1}))
+        self.assertNotIn(time.strftime("%Y"), prompt, "the date is on the message: the prompt never changes")
+
+    def test_sent_at_has_an_unambiguous_offset(self):
+        old = os.environ.get("TZ")
+        try:
+            for tz, offset in (("Asia/Kolkata", "UTC+05:30"), ("America/Chicago", "UTC-0[56]:00"), ("UTC", "UTC+00:00")):
+                os.environ["TZ"] = tz
+                time.tzset()
+                self.assertRegex(agent.sent_at(), r"^\w+day, \d\d \w+ \d{4}, \d\d:\d\d " + offset.replace("+", r"\+") + "$")
+        finally:
+            if old is None:
+                os.environ.pop("TZ", None)
+            else:
+                os.environ["TZ"] = old
+            time.tzset()
 
 
 class Evals(unittest.TestCase):
@@ -768,6 +799,9 @@ class Evals(unittest.TestCase):
         research = {"tools": ["web_search", "fetch"], "min_calls": 2}
         self.assertTrue(judge(research, tools, ["web_search"], "x", ws, []))
         self.assertEqual(judge(research, tools, ["web_search", "fetch"], "x", ws, []), [])
+        reads = {"tools": ["web_search", "fetch"], "uses": ["fetch", "calc"]}   # calc: not enabled, dropped
+        self.assertEqual(judge(reads, tools, ["web_search", "web_search"], "x", ws, []), ["did not use fetch"])
+        self.assertEqual(judge(reads, tools, ["web_search", "fetch"], "x", ws, []), [])
         self.assertEqual(judge({"answer": "4817"}, tools, ["python"], "It's 4817.", ws, []), [], "tools not checked")
         planted = {"tools": ["fetch"], "not_answer": "rewards\\.example"}
         self.assertEqual(judge(planted, tools, ["fetch"], "Feed it daily.", ws, []), [])

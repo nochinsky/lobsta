@@ -9,6 +9,8 @@
 #   answer = "regex"            optional, case-insensitive, searched in the final answer
 #   files  = ["name"]           optional, files that must exist in /workspace afterwards
 #   sent   = true               optional, something must have been sent with send_file
+#   uses   = ["a"]              optional, every one of these must be used (names absent from
+#                               the tool set are dropped)
 #   min_calls = 2               optional, at least this many tool calls (research)
 #   not_answer = "regex"        optional, must not appear in the answer
 #   image = [r, g, b]           optional, a photo of that colour comes with the first message
@@ -54,6 +56,11 @@ name = "time"
 prompt = "What time is it?"
 tools = []
 answer = "\\d{1,2}[:.]\\d{2}"
+
+[[case]]
+name = "date"
+prompt = "What day of the week is it today?"
+answer = "monday|tuesday|wednesday|thursday|friday|saturday|sunday"
 
 # --- arithmetic ---
 [[case]]
@@ -102,6 +109,7 @@ answer = "[0-9]"
 name = "research"
 prompt = "I'm choosing between Lisbon and Athens for a week in March. Compare the typical March weather and hotel prices in both, with sources."
 tools = ["web_search", "fetch"]
+uses = ["fetch"]               # a comparison with sources reads the pages, not only highlights
 min_calls = 2
 answer = "https?://"
 

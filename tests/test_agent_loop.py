@@ -179,7 +179,7 @@ class Compaction(unittest.TestCase):
         self.assertIn("Summary of the earlier part of this conversation:\nSUMMARY-1", system["content"])
         texts = [m["content"] for m in rest]
         self.assertFalse(any(t.startswith("q0 ") for t in texts), "summarized turns are not sent again")
-        self.assertRegex(texts[-1], r"^\[Sent at \d\d:\d\d.*\] latest question$")
+        self.assertRegex(texts[-1], r"^\[Sent \w+day, \d\d \w+ \d{4}, \d\d:\d\d UTC[+-]\d\d:\d\d\] latest question$")
         self.assertTrue(any(t.startswith("q6 ") for t in texts), "the latest turns are kept word for word")
         self.assertEqual(len([m for m in self.conv.messages if m["role"] == "user"]), 8, "nothing is deleted")
         self.assertEqual(self.conv.messages[-2]["role"], "summary")
@@ -299,7 +299,7 @@ class AgentLoop(unittest.TestCase):
                 self.assertEqual([m["role"] for m in conv.messages], ["user", "assistant", "tool", "assistant"])
                 # the time it was sent, the same in every request of the turn; not stored
                 asked = [r["body"]["messages"][1]["content"] for r in FakeModel.requests]
-                self.assertRegex(asked[0], r"^\[Sent at \d\d:\d\d.*\] what is 6\*7\?$")
+                self.assertRegex(asked[0], r"^\[Sent \w+day, \d\d \w+ \d{4}, \d\d:\d\d UTC[+-]\d\d:\d\d\] what is 6\*7\?$")
                 self.assertEqual(asked[0], asked[1])
                 self.assertEqual(conv.messages[0]["content"], "what is 6*7?")
         finally:

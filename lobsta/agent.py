@@ -14,20 +14,19 @@ from lobsta.store import Conversation
 
 # Deliberately short: small models follow ~100-word prompts better than long ones, and every
 # rule here competes with the conversation for attention. Override with <home>/system.md.
-SYSTEM_PROMPT = """You are lobsta, a personal assistant chatting with the user on Telegram. Today is {date}. You run on the model {model}.
+SYSTEM_PROMPT = """You are lobsta, a personal assistant chatting with the user on Telegram. You run on the model {model}. The user's latest message starts with the date and time it was sent: that is now.
 
 {tool_notes}
 - If you are unsure or a source fails, say so. Never invent facts, numbers or links.
-- Be helpful and direct. Fit the length to the question: a few sentences for a simple one, a thorough, well-structured answer for a complex one. Reply in the user's language.
-- Formatting: Telegram shows Markdown: headings, lists, tables, **bold**, `code`, code blocks, [links](https://example.com) and LaTeX math ($x^2$, $$...$$)."""
+- Fit the length to the question. Reply in the user's language.
+- Telegram shows Markdown, including tables and LaTeX math ($...$, $$...$$)."""
 
+# One line per tool: when to use it. What each tool does is in its own description.
 TOOL_NOTES = {
-    "web_search": "- Search the web for anything current or checkable, and cite sources as links. fetch reads a page in full.",
-    "calc": "- Calculate with calc, never in your head: percentages, interest, conversions, anything beyond single-digit arithmetic.",
-    "python": "- Calculate with python, never in your head: percentages, interest, conversions, anything beyond "
-              "single-digit arithmetic. Also use it "
-              "for data, files and charts: /workspace keeps this conversation's files, including ones the user sends. "
-              "send_file shares a file with the user.",
+    "web_search": "- Search the web for anything current or checkable, and cite sources as links. fetch reads a page in full. "
+                  "Answer from what you know when it doesn't change: explanations, writing, advice.",
+    "calc": "- Use calc for every calculation beyond single-digit arithmetic (percentages, interest, conversions).",
+    "python": "- Use python for every calculation beyond single-digit arithmetic (percentages, interest, conversions).",
 }
 
 OLD_TOOL_RESULT = 2000   # characters kept from tool results of earlier turns
@@ -38,7 +37,15 @@ def system_prompt(config: Config, model: Model, tools: dict) -> str:
     custom = config.home / "system.md"
     template = custom.read_text(encoding="utf-8") if custom.exists() else SYSTEM_PROMPT
     notes = "\n".join(note for name, note in TOOL_NOTES.items() if name in tools)
+    # {date}: for system.md files written before the date moved to the message
     return template.replace("{date}", time.strftime("%A, %d %B %Y")).replace("{model}", model.name).replace("{tool_notes}", notes)
+
+
+def sent_at() -> str:
+    """When a message was sent, as the model sees it: date, time and UTC offset (a zone name
+    like CST or IST is ambiguous). The server's timezone: set TZ if it isn't the user's."""
+    offset = time.strftime("%z")
+    return time.strftime("%A, %d %B %Y, %H:%M ") + f"UTC{offset[:3]}:{offset[3:]}"
 
 
 def _image_part(conv: Conversation, part: dict, current: bool, vision: bool):
@@ -158,12 +165,12 @@ def messages(config: Config, model: Model, conv: Conversation, tools: dict, sent
 
 
 def _timed(msgs: list[dict], sent: str) -> list[dict]:
-    """The latest user message gets the time it was sent. Not in the system prompt: a clock there
+    """The latest user message gets the date and time it was sent. Not in the system prompt: a clock there
     would change the start of every request, and the server would read the whole conversation
     again each time. Taken once per turn, so the turn's requests share their start too."""
     for i in range(len(msgs) - 1, -1, -1):
         if sent and msgs[i]["role"] == "user" and not str(msgs[i]["content"]).startswith("[system:"):
-            stamp = f"[Sent at {sent}]"
+            stamp = f"[Sent {sent}]"
             m = msgs[i] = dict(msgs[i])
             if isinstance(m["content"], list):
                 m["content"] = [{"type": "text", "text": stamp}, *m["content"]]
@@ -252,7 +259,7 @@ def run(config: Config, model: Model, conv: Conversation, tools: dict, turn: too
     written (see llm.Stream)."""
     stream = stream or (lambda kind, text: None)
     schemas = [t.schema() for t in tools.values()]
-    sent = time.strftime("%H:%M %Z")
+    sent = sent_at()
     compact(model, conv, request_box)
     seen: dict[str, int] = {}   # identical calls in this turn: small models can loop on them
     for step in range(config.max_steps):

@@ -59,6 +59,21 @@ def exa(tool: str, arguments: dict, api_key: str = "", timeout: float = 60) -> s
     return text
 
 
+def results(text: str, limit: int) -> str:
+    """Search results within limit, empty fields dropped. Exa's highlights vary from a line to
+    11,000 characters per result; clipped as one block, the results in the middle lost most of
+    their text. Each result gets an equal share, and the room short ones leave goes to the rest."""
+    more = " [... fetch the URL to read more]"
+    blocks = [re.sub(r"(?m)^(Published|Author): N/A\n?", "", b).strip()
+              for b in re.split(r"(?m)^(?=Title: )", text) if b.strip()]
+    left, caps = limit - 2 * len(blocks), {}
+    for k, i in enumerate(sorted(range(len(blocks)), key=lambda i: len(blocks[i]))):
+        caps[i] = min(len(blocks[i]), left // (len(blocks) - k))
+        left -= caps[i]
+    return "\n\n".join(b if len(b) <= caps[i] else b[:caps[i] - len(more)].rstrip() + more
+                        for i, b in enumerate(blocks))
+
+
 def no_credits(error: Exception) -> bool:
     """Exa's HTTP 402: the key is real, but its account has no credits left (or none yet)."""
     return bool(re.search(r"\b402\b", str(error).split("\n", 1)[0]))
@@ -172,7 +187,7 @@ def tools(config) -> list[Tool]:
         if not query:
             return "Error: empty query"
         n = max(1, min(int(args.get("num_results", 5)), 10))
-        return call("web_search_exa", {"query": query, "numResults": n}) or "No results."
+        return results(call("web_search_exa", {"query": query, "numResults": n}), MAX_RESULT) or "No results."
 
     def fetch(args, turn):
         urls = args.get("urls") or ([args["url"]] if args.get("url") else [])

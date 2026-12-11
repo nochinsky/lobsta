@@ -46,7 +46,8 @@ sent to it, with a clear reply, until it is up. Keep it running with `tmux`/`scr
    to fit the budget; if the current turn alone is too long (a research turn with many pages),
    its oldest tool results are shortened.
 5. Each tool call runs, its output (clipped to 6,000 characters, with a note on how to get the
-   rest: `fetch` shares them between its pages and names the pages it cut) is appended as a `tool`
+   rest: `fetch` shares them between its pages and names the pages it cut; `web_search` between
+   its results, short ones first, and drops empty fields) is appended as a `tool`
    message, and the model is called again — until it answers in plain text or `max_steps` (20)
    is reached, when it is asked to summarize. An identical call repeated in the same turn is
    not re-run; the model is told to use the earlier result.
@@ -68,13 +69,18 @@ tuned so small local models work:
 
 - **Few, non-overlapping tools.** Tool-calling accuracy drops as tools are added, most for small
   models. Four tools; one way to run code (Python; no shell tool); `calc` only without a sandbox.
-- **A short system prompt** (~150 words): who it is and the date, then one line per enabled tool
-  (front-loaded — small models follow the first rules best), then honesty, length and Telegram
-  formatting. No edge-case lists. Measured with reasoning off (5 cases: small talk and
-  arithmetic, two runs each): tool rules first passed 9/10, tool rules last 7/10.
-  `~/.lobsta/system.md` replaces it for people who want their own. The time goes on the
-  latest user message instead (`[Sent at 14:02 CET]`, taken once per turn), so the start of
-  every request stays the same and the server can reuse what it has already read.
+- **A short system prompt** (~120 words): who it is, then one line per enabled tool saying when
+  to use it, and for search also when not to (front-loaded — small models follow the first rules
+  best), then honesty, length and Telegram formatting. What a tool does is in its own
+  description, not repeated in the prompt. No edge-case lists. Measured with reasoning off (5
+  cases: small talk and arithmetic, two runs each): tool rules first passed 9/10, tool rules
+  last 7/10. Without "fetch reads a page in full" the model stopped reading pages for news and
+  releases, and a research question took half the steps.
+  `~/.lobsta/system.md` replaces it for people who want their own. The date and time go on the
+  latest user message instead (`[Sent Friday, 11 December 2026, 14:02 UTC+01:00]`, taken once
+  per turn), so the start of every request stays the same and the server can reuse what it has
+  already read. A UTC offset, not a zone name (CST and IST each mean several zones). It is the
+  server's timezone: on a server elsewhere, run lobsta with `TZ` set to the user's.
 - **Small tool output** and **shortened old results** keep the context on the conversation.
 - **Bounded turns:** 20 steps (room for research: several searches and pages), duplicate-call
   guard, `/stop`, per-call timeouts.
@@ -161,7 +167,8 @@ Setup pulls the published image
 
 `web_search` uses Exa's MCP endpoint: free without a key (rate-limited), a free key (sent in the
 `x-api-key` header) lifts the limits. Exa ranks at the top of independent search benchmarks and
-returns short highlights, which keeps a local model's context small; `fetch` reads whole pages
+returns highlights rather than whole pages, which keeps a local model's context small (they
+vary from a line to 11,000 characters per result, so each result gets a share); `fetch` reads whole pages
 when highlights aren't enough, through Exa (handles JavaScript pages and PDFs; sites see Exa,
 not you). Only one provider is supported, on purpose. When Exa can't read a page,
 it downloads the page directly, from public addresses only (also after redirects): a page the
