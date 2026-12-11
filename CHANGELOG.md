@@ -3,6 +3,18 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); before 1.0,
 minor versions may change the config format (old formats keep loading where possible).
 
+## 0.6.5 — 2026-12-11
+
+### Added
+- **Optional: start lobsta with your computer.** The README shows how to run it as a systemd
+  user service, with its log in the journal. lobsta itself is unchanged: still a foreground
+  command. The uninstaller stops and removes that service if you made one.
+
+### Changed
+- README: installing by hand names Podman for any distribution, not only apt; updating explains
+  `--no-cache` for when uv doesn't see a version that was just released.
+- "Already running" says it may be running as a service, not only in another terminal.
+
 ## 0.6.4 — 2026-12-11
 
 ### Changed

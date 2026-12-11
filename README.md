@@ -26,8 +26,9 @@ curl -fsSL https://raw.githubusercontent.com/nochinsky/lobsta/main/install.sh | 
 
 It installs what's missing (uv, and Podman with `sudo`), then lobsta, then starts setup. Read
 it first if you like: the same URL without `| sh`. By hand, the same is
-[installing uv](https://docs.astral.sh/uv/getting-started/installation/) and
-`sudo apt install podman`, then `uv tool install --python '>=3.11' lobsta`, then `lobsta`.
+[installing uv](https://docs.astral.sh/uv/getting-started/installation/) and Podman with your
+package manager (`sudo pacman -S podman`, `sudo apt install podman`, …), then
+`uv tool install --python '>=3.11' lobsta`, then `lobsta`.
 
 Setup walks you through:
 
@@ -43,6 +44,34 @@ Setup walks you through:
 
 lobsta runs while its terminal window is open. To keep it running after closing the window,
 start it in `tmux`.
+
+### Start it with your computer (optional)
+
+If you'd rather have lobsta run in the background whenever you're logged in, make it a systemd
+user service (once it's set up):
+
+```sh
+mkdir -p ~/.config/systemd/user
+cat > ~/.config/systemd/user/lobsta.service <<'EOF'
+[Unit]
+Description=lobsta, a Telegram assistant
+
+[Service]
+ExecStart=%h/.local/bin/lobsta
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
+EOF
+systemctl --user enable --now lobsta
+```
+
+(`ExecStart` is where `command -v lobsta` says it is.) Its messages: `journalctl --user -u lobsta -f`.
+Stop it with `systemctl --user stop lobsta`; `disable` instead of `stop` also keeps it from
+starting next time. To keep it running while you're logged out too: `loginctl enable-linger`.
+On WSL, keep using a terminal window ([why](https://github.com/nochinsky/lobsta/blob/main/docs/windows.md#keep-it-running)).
 
 ## Use
 
@@ -79,9 +108,12 @@ and in `/status`. It never updates itself; to update:
 uv tool upgrade lobsta
 ```
 
-(Installed with pipx? Then it's `pipx upgrade lobsta`, or run the installer again to move to uv.)
+If it says there's nothing to update right after a release, uv is still using its cached list
+of versions: `uv tool upgrade lobsta --no-cache`. (Installed with pipx? Then it's
+`pipx upgrade lobsta`, or run the installer again to move to uv.)
 
-Then stop lobsta (Ctrl+C) and start it again. Your settings and conversations are kept. If
+Then stop lobsta (Ctrl+C) and start it again, or `systemctl --user restart lobsta` if it runs
+as a service. Your settings and conversations are kept. If
 lobsta then says the sandbox image is missing, run `lobsta sandbox build`. What changed is in
 the [changelog](https://github.com/nochinsky/lobsta/blob/main/CHANGELOG.md).
 
@@ -91,7 +123,8 @@ the [changelog](https://github.com/nochinsky/lobsta/blob/main/CHANGELOG.md).
 curl -fsSL https://raw.githubusercontent.com/nochinsky/lobsta/main/uninstall.sh | sh
 ```
 
-It removes lobsta, its sandbox containers and image, then asks before deleting `~/.lobsta`
+It removes lobsta, its service if you made one, its sandbox containers and image, then asks
+before deleting `~/.lobsta`
 (settings, bot token, paired accounts, conversations). Podman and uv stay installed. The
 Telegram bot itself stays too: delete it with `/deletebot` to @BotFather.
 

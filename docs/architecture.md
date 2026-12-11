@@ -26,7 +26,10 @@ much of what the model read the server took from its cache, when the server says
 Ctrl+C or SIGTERM stops it and removes its sandbox containers. A lock file keeps a second copy
 from polling the same bot token (Telegram allows one poller; a conflict is reported clearly).
 Model servers may start before or after lobsta: an unreachable server only fails the messages
-sent to it, with a clear reply, until it is up. Keep it running with `tmux`/`screen` if needed.
+sent to it, with a clear reply, until it is up. Keep it running with `tmux`/`screen` if needed,
+or as the optional systemd user service in the README: it logs to stdout without colours when
+that isn't a terminal, so the journal gets clean lines, and `Restart=on-failure` retries when the
+network isn't up yet at boot.
 
 ## A message, end to end
 
@@ -187,7 +190,7 @@ meanwhile: it downloads pages itself. The terminal says when this happens.
 
 | Decision | Why | Rejected |
 |---|---|---|
-| Foreground command, no daemon | Simple to understand and stop; logs where you look; on WSL an open terminal keeps WSL alive. | systemd service (WSL stops idle distros even with services; extra moving parts). Maybe later as an option. |
+| Foreground command, no daemon | Simple to understand and stop; logs where you look; on WSL an open terminal keeps WSL alive. | A daemon mode of its own. On Linux, systemd runs the same command as an optional user service (README); on WSL that doesn't help, since WSL stops idle distros even with services. |
 | Standard library only | Nothing to install or audit; runs anywhere Python 3.11+ does. | `python-telegram-bot`, `openai`, `httpx`. |
 | OpenAI-compatible API only | Every local server and most clouds speak it; models are config, not code. | Provider SDKs. |
 | Thinking and sampling on the server | One place for model settings, from the model's card; servers differ in how to ask per request. | Per-chat effort levels (0.2): confusing config, little gain. |

@@ -64,7 +64,7 @@ def cmd_run(args) -> int:
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
-        print("lobsta is already running in another terminal.", file=sys.stderr)
+        print("lobsta is already running (in another terminal, or as a service).", file=sys.stderr)
         return 1
 
     from lobsta.access import Access

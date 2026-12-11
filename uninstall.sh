@@ -1,6 +1,6 @@
 #!/bin/sh
-# lobsta uninstaller. Removes lobsta's sandbox containers and image (Podman) and the lobsta
-# command, then asks before deleting ~/.lobsta (settings, bot token, paired accounts,
+# lobsta uninstaller. Removes lobsta's systemd user service (if you made one), its sandbox
+# containers and image (Podman) and the lobsta command, then asks before deleting ~/.lobsta (settings, bot token, paired accounts,
 # conversations). Podman and uv stay installed.
 #
 #   curl -fsSL https://raw.githubusercontent.com/nochinsky/lobsta/main/uninstall.sh | sh
@@ -13,6 +13,13 @@ home="${LOBSTA_HOME:-$HOME/.lobsta}"
 case "$home" in
     "" | / | "$HOME") say "LOBSTA_HOME is $home: that's not a lobsta folder; not touching it." >&2; exit 1 ;;
 esac
+
+unit="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/lobsta.service"   # the README's optional service
+if [ -f "$unit" ]; then
+    if has systemctl; then systemctl --user disable --now lobsta >/dev/null 2>&1 || true; fi
+    rm -f "$unit" && say "Stopped and removed the lobsta service."
+    if has systemctl; then systemctl --user daemon-reload >/dev/null 2>&1 || true; fi
+fi
 
 if [ -f "$home/lobsta.lock" ] && has flock && ! flock -n "$home/lobsta.lock" true; then
     say "lobsta is running. Stop it first (Ctrl+C in its terminal), then run this again." >&2
