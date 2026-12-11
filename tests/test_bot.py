@@ -215,6 +215,39 @@ class BotFlow(unittest.TestCase):
         self.assertEqual(self.bot.workers[USER].chat.conversation().id, first)
         self.assertIn("The answer is 42.", self.tg.sent[-1][1])
 
+    def test_delete_all_conversations(self):
+        self.pair()
+        self.deliver(message(USER, "/deleteall"))
+        self.assertEqual(self.tg.sent[-1][1], "There are no conversations to delete.")
+        answers = lambda: sum(1 for _, t in self.tg.sent if t == "The answer is 42.")
+        self.deliver(message(USER, "first topic"))
+        self.assertTrue(self.tg.wait_for(lambda t: answers() == 1))
+        chat = self.bot.workers[USER].chat
+        first = chat.conversation()
+        (first.workspace / "notes.txt").write_text("x")
+        self.deliver(message(USER, "/new"))
+        self.deliver(message(USER, "second topic"))
+        self.assertTrue(self.tg.wait_for(lambda t: answers() == 2))
+        self.assertEqual(len(chat.conversation_ids()), 2)
+
+        self.deliver(message(USER, "/deleteall"))   # asks first
+        self.assertIn("Delete all 2 conversations and their files?", self.tg.calls[-1][1]["text"])
+        self.assertEqual(self.tg.keyboards()[-1], ["D", "k"])
+        self.deliver(tap(USER, "k"))
+        self.assertEqual(self.tg.calls[-1][0], "deleteMessage")
+        self.assertEqual(len(chat.conversation_ids()), 2)
+
+        self.deliver(tap(USER, "D"))
+        self.assertTrue(self.tg.wait_for(lambda t: t == "Deleted 2 conversations. Your next message starts a new one."),
+                        self.tg.sent)
+        self.assertFalse(first.dir.exists())
+        self.assertEqual(chat.conversation_ids(), [])
+        self.deliver(message(USER, "/sessions"))
+        self.assertEqual(self.tg.sent[-1][1], "No earlier conversations yet.")
+        self.deliver(message(USER, "third topic"))   # carries on in a new conversation
+        self.assertTrue(self.tg.wait_for(lambda t: answers() == 3))
+        self.assertEqual(chat.conversation().messages[0]["content"], "third topic")
+
     def test_status_and_help(self):
         self.pair()
         self.deliver(message(USER, "/status"))
@@ -222,7 +255,7 @@ class BotFlow(unittest.TestCase):
         self.assertIn("Model: **fake**", status)
         self.assertIn("Server: reachable", status)
         self.deliver(message(USER, "/help"))
-        for cmd in ("/new", "/sessions", "/model", "/stop", "/status"):
+        for cmd in ("/new", "/sessions", "/model", "/stop", "/status", "/deleteall"):
             self.assertIn(cmd, self.tg.sent[-1][1])
 
     def test_photo_is_saved_and_passed_on(self):

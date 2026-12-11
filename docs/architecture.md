@@ -33,7 +33,7 @@ sent to it, with a clear reply, until it is up. Keep it running with `tmux`/`scr
 1. `bot.run` long-polls `getUpdates` (messages and button taps). Non-private chats and unpaired
    users are dropped (a `/pair CODE` from an unpaired user is checked against `pairing-code`).
 2. Commands and taps are handled at once in the poll thread (`/stop` must work mid-answer).
-   Messages — and conversation changes from `/new` and `/sessions` — go to the chat's `Worker`
+   Messages — and conversation changes from `/new`, `/sessions` and `/deleteall` — go to the chat's `Worker`
    queue, so each chat is processed in order while different chats run in parallel.
 3. The worker saves photos/files into the conversation's `workspace/`, appends the user message
    to `history.jsonl`, and calls `agent.run` with the chat's model.
@@ -134,7 +134,9 @@ A conversation is a folder `chats/<chat>/<YYYYmmdd-HHMMSS>/` with `history.jsonl
 message the model saw or wrote) and `workspace/` (the sandbox's `/workspace`). `state.json`
 holds the current conversation and model. `/sessions` lists the 8 most recently used
 non-empty conversations (title = first message) as buttons; switching only changes
-`state.json`. `/new` refuses to create a second empty conversation.
+`state.json`. `/new` refuses to create a second empty conversation. `/deleteall` asks first,
+then stops any answer, removes the chat's containers and every conversation folder (history and
+files); the next message starts a new conversation.
 
 ## Sandbox
 

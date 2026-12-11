@@ -60,6 +60,7 @@ and cites them.
 | `/model` | Switch model |
 | `/stop` | Stop the current answer (or tap Stop under it) |
 | `/status` | Model, server and conversation |
+| `/deleteall` | Delete all conversations and their files (asks first) |
 
 | On your computer | |
 |---|---|

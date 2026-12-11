@@ -22,7 +22,8 @@ from lobsta.tools import sandbox
 log = logging.getLogger("lobsta")
 
 COMMANDS = [("new", "New conversation"), ("sessions", "Earlier conversations"), ("model", "Switch model"),
-            ("stop", "Stop the answer"), ("status", "Status"), ("help", "Help")]
+            ("stop", "Stop the answer"), ("status", "Status"), ("deleteall", "Delete all conversations"),
+            ("help", "Help")]
 
 HELP = """lobsta {version}
 
@@ -32,7 +33,8 @@ Send text, photos or files.{extra}
 /sessions – continue an earlier one
 /model – switch model
 /stop – stop the current answer
-/status – what's going on"""
+/status – what's going on
+/deleteall – delete all conversations and their files"""
 
 
 class Draft(threading.Thread):
@@ -115,7 +117,7 @@ class Worker(threading.Thread):
         while True:
             item = self.inbox.get()
             try:
-                if isinstance(item, tuple):   # ("new",) or ("switch", id): conversation changes, in order
+                if isinstance(item, tuple):   # ("new",), ("switch", id), ("delete all",): in order
                     self.change_conversation(*item)
                 else:
                     self.handle(item)
@@ -124,6 +126,8 @@ class Worker(threading.Thread):
                 self.bot.tg.quiet("sendMessage", chat_id=self.chat_id, text="Internal error; see the terminal.")
 
     def change_conversation(self, action: str, conversation_id: str = ""):
+        if action == "delete all":
+            return self.delete_all()
         old = self.chat.conversation()
         if action == "new":
             if not old.messages:
@@ -141,6 +145,18 @@ class Worker(threading.Thread):
         if self.bot.config.sandbox.enabled and old.id != self.chat.conversation().id:
             threading.Thread(target=sandbox.get(self.bot.config.sandbox).remove,
                              args=(f"{self.chat_id}-{old.id}",), daemon=True).start()
+
+    def delete_all(self):
+        """Every conversation of this chat, with its files and container. In the worker, so an
+        answer that was being written has stopped first."""
+        if self.bot.config.sandbox.enabled:   # before the files: the containers have them mounted
+            box = sandbox.get(self.bot.config.sandbox)
+            for key in [k for k in box.last_used if k.startswith(f"{self.chat_id}-")]:
+                box.remove(key)
+        n = len(self.chat.conversations(limit=10**9))
+        for conversation_id in self.chat.conversation_ids():
+            self.chat.delete(conversation_id)
+        self.bot.tg.send(self.chat_id, f"Deleted {n} conversation{'s' if n != 1 else ''}. Your next message starts a new one.")
 
     def user_message(self, msg: dict) -> dict | None:
         """The stored user message; photos and files are saved into the workspace."""
@@ -272,6 +288,12 @@ class Bot:
                 return self.tg.send(chat_id, "No earlier conversations yet.")
             rows = [[(f"{when(s.id)} · {s.title[:40]}{' (current)' if s.id == current else ''}", f"s:{s.id}")] for s in items]
             return self.buttons(chat_id, "Your conversations (newest first). Tap one to continue it:", rows)
+        if cmd == "/deleteall":
+            n = len(w.chat.conversations(limit=10**9))
+            if not n:
+                return self.tg.send(chat_id, "There are no conversations to delete.")
+            return self.buttons(chat_id, f"Delete all {n} conversation{'s' if n != 1 else ''} and their files? "
+                                         "This can't be undone.", [[("Delete all", "D"), ("Keep", "k")]])
         if cmd == "/model":
             current = w.model().name
             names = list(self.config.models)
@@ -314,6 +336,9 @@ class Bot:
         if kind == "s":
             w.stop()
             w.inbox.put(("switch", value))
+        elif kind == "D":
+            w.stop()
+            w.inbox.put(("delete all",))
         elif kind == "m":
             names = list(self.config.models)
             if value.isdigit() and int(value) < len(names):
@@ -323,7 +348,7 @@ class Bot:
         self.tg.quiet("answerCallbackQuery", callback_query_id=cb["id"], **({"text": note} if note else {}))
         if note:   # replace the buttons with the choice
             self.tg.quiet("editMessageText", chat_id=chat_id, message_id=cb["message"]["message_id"], text=note)
-        elif kind == "s":
+        elif kind in ("s", "D", "k"):
             self.tg.quiet("deleteMessage", chat_id=chat_id, message_id=cb["message"]["message_id"])
 
     # ---- updates ----

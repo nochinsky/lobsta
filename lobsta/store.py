@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -125,6 +126,23 @@ class Chat:
         self.state["conversation"] = conversation_id
         self.save()
         return self._conversation
+
+    def conversation_ids(self) -> list[str]:
+        """Every conversation's id, empty ones included."""
+        return sorted(d.name for d in self.dir.iterdir() if d.is_dir() and CONVERSATION_ID.match(d.name))
+
+    def delete(self, conversation_id: str) -> bool:
+        """Remove a conversation with its files. If it was the current one, the next message
+        starts a new conversation."""
+        path = self.dir / conversation_id
+        if not CONVERSATION_ID.match(conversation_id) or not path.is_dir():
+            return False
+        shutil.rmtree(path)
+        if self.state.get("conversation") == conversation_id:
+            self.state.pop("conversation")
+            self.save()
+            self._conversation = None
+        return True
 
     def new_conversation(self) -> Conversation:
         name = time.strftime("%Y%m%d-%H%M%S")

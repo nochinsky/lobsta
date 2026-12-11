@@ -670,6 +670,26 @@ class Conversations(unittest.TestCase):
             back = Chat(Path(d), 1).switch(first.id)
             self.assertEqual(len(back.messages), 2)
 
+    def test_delete(self):
+        with tempfile.TemporaryDirectory() as d:
+            chat = Chat(Path(d), 1)
+            current = chat.conversation()
+            current.append({"role": "user", "content": "hi"})
+            (Path(d) / "1" / "20990101-000000").mkdir()
+            (Path(d) / "1" / "not-a-conversation").mkdir()
+            outside = Path(d) / "keep"
+            outside.mkdir()
+            self.assertEqual(chat.conversation_ids(), sorted([current.id, "20990101-000000"]))
+            self.assertFalse(chat.delete("../keep"))
+            self.assertFalse(chat.delete("20000101-000000"))
+            self.assertTrue(outside.exists())
+            self.assertTrue(chat.delete("20990101-000000"))
+            self.assertTrue(chat.delete(current.id))
+            self.assertFalse(current.dir.exists())
+            self.assertNotIn("conversation", Chat(Path(d), 1).state, "saved: a restart doesn't look for it")
+            self.assertEqual(chat.conversation().messages, [], "the next message starts a new conversation")
+            self.assertTrue((Path(d) / "1" / "not-a-conversation").exists())
+
     def test_window(self):
         with tempfile.TemporaryDirectory() as d:
             conv = Chat(Path(d), 1).conversation()

@@ -3,6 +3,14 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); before 1.0,
 minor versions may change the config format (old formats keep loading where possible).
 
+## 0.6.3 — 2026-12-11
+
+### Added
+- **`/deleteall` deletes all your conversations and their files.** It asks first, then stops
+  any answer being written, removes the chat's sandbox containers and every conversation, and
+  your next message starts a new one. Your model choice stays. Telegram keeps its own copy of
+  the chat: clear that in the Telegram app.
+
 ## 0.6.2 — 2026-12-11
 
 ### Changed

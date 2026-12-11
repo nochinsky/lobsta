@@ -56,7 +56,9 @@ answers based on pages you don't trust.
 
 `~/.lobsta` holds the bot token, paired accounts, API keys, conversations and files, as plain
 files. Setup makes the folder and secret files readable only by you. The terminal log never shows
-message text, and it hides the token and API keys.
+message text, and it hides the token and API keys. `/deleteall` in Telegram deletes your
+conversations and their files from this folder; Telegram keeps its copy of the chat until you
+clear it there.
 
 ## Reporting a vulnerability
 
