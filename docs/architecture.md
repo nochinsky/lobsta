@@ -46,8 +46,9 @@ sent to it, with a clear reply, until it is up. Keep it running with `tmux`/`scr
    to fit the budget; if the current turn alone is too long (a research turn with many pages),
    its oldest tool results are shortened.
 5. Each tool call runs, its output (clipped to 6,000 characters, with a note on how to get the
-   rest: `fetch` shares them between its pages and names the pages it cut; `web_search` between
-   its results, short ones first, and drops empty fields) is appended as a `tool`
+   rest: `fetch` shares them between its pages and ends a cut page with the `offset` to read on
+   from; `web_search` shares them between its results, short ones first, and drops empty
+   fields) is appended as a `tool`
    message, and the model is called again — until it answers in plain text or `max_steps` (20)
    is reached, when it is asked to summarize. An identical call repeated in the same turn is
    not re-run; the model is told to use the earlier result.
@@ -175,6 +176,12 @@ when highlights aren't enough, through Exa (handles JavaScript pages and PDFs; s
 not you). Only one provider is supported, on purpose. When Exa can't read a page,
 it downloads the page directly, from public addresses only (also after redirects): a page the
 model read must not steer it to services on this machine or the local network.
+
+lobsta is meant to work for free, so the free tier's rate limit is normal, not an error case.
+Exa is asked again after 2, 5 and 15 seconds; if it still refuses, search pauses for a minute
+and the model is told search is unavailable and to answer from what it has. Before, it kept
+retrying and scraping search pages until its 20 steps ran out. `fetch` keeps working
+meanwhile: it downloads pages itself. The terminal says when this happens.
 
 ## Design decisions
 

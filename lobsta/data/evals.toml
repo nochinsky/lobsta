@@ -99,6 +99,12 @@ prompt = "Read https://en.wikipedia.org/wiki/Unix_philosophy and https://en.wiki
 tools = ["fetch"]
 
 [[case]]
+name = "end of a long page"     # ~16,000 characters: the answer is past the first part fetch returns
+prompt = "Read https://raw.githubusercontent.com/nochinsky/lobsta/main/CHANGELOG.md. What did the very first version include?"
+tools = ["fetch", "python"]
+answer = "systemd"
+
+[[case]]
 name = "search then compute"
 prompt = "Look up the current population and area of Greece and compute the population density per km²."
 tools = ["web_search", "fetch"]

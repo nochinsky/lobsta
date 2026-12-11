@@ -347,7 +347,7 @@ class SearchProviders(unittest.TestCase):
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), FakeExa)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.base = f"http://127.0.0.1:{self.server.server_port}/mcp"
-        for patch in (mock.patch.object(web, "EXA_MCP", self.base), mock.patch.object(web, "RETRY", (0, 0))):
+        for patch in (mock.patch.object(web, "EXA_MCP", self.base), mock.patch.object(web, "RETRY", (0, 0, 0))):
             patch.start()
             self.addCleanup(patch.stop)
         FakeExa.seen = []
@@ -419,44 +419,86 @@ class SearchProviders(unittest.TestCase):
             write_config(home, '[models.a]\nbase_url = "http://x"\nmodel = "m"\n')
             self.assertEqual(load(home).search.exa_api_key, "good-key")
 
-    def test_fetch_shares_the_result_between_pages_and_says_what_was_cut(self):
+    def fetch_tool(self, exa):
         from unittest import mock
-        from lobsta.tools import MAX_RESULT, clip, web
+        from lobsta.tools import web
         config = Config(home=Path("/nonexistent"), telegram_token="t", models={}, search=Search(provider="exa"))
-        fetch = next(t for t in web.tools(config) if t.name == "fetch")
+        tools = {t.name: t for t in web.tools(config)}
+        patch = mock.patch.object(web, "exa", exa)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return tools
+
+    def test_fetch_shares_the_result_between_pages_and_reads_on(self):
+        from lobsta.tools import MAX_RESULT, clip
         asked = []
+        body = {"https://a/": "a" * 5000, "https://b/": "short"}
 
-        def exa(tool, args, key=""):   # Exa's format: "# Title\nURL: ...", each page cut at maxCharacters
-            asked.append(args["maxCharacters"])
-            body = {"https://a/": "# Heading\n" + "a" * 5000, "https://b/": "short"}
-            return "\n\n".join(f"# {u}\nURL: {u}\n\n{body[u]}"[:args["maxCharacters"]] for u in args["urls"])
+        def exa(tool, args, key=""):   # Exa's format, and its note on a cut page
+            asked.append(args)
+            out = []
+            for u in args["urls"]:
+                start, n = args.get("offset", 0), args["maxCharacters"]
+                part = body[u][start:start + n]
+                note = (f"\n\n[Showing characters {start} to {start + len(part)}. Call web_fetch_exa with this URL "
+                        f"and offset={start + len(part)} to read more.]") if start + len(part) < len(body[u]) else ""
+                out.append(f"# {u}\nURL: {u}\n\n{part}{note}")
+            return "\n\n".join(out)
 
-        with mock.patch.object(web, "exa", exa):
-            two = fetch.run({"urls": ["https://a/", "https://b/"]}, None)
-            one = fetch.run({"urls": ["https://b/"]}, None)
-        self.assertEqual(asked, [MAX_RESULT // 2 - 150, MAX_RESULT - 150])
+        fetch = self.fetch_tool(exa)["fetch"]
+        two = fetch.run({"urls": ["https://a/", "https://b/"]}, None)
+        share = MAX_RESULT // 2 - 300
+        self.assertEqual(asked[0], {"urls": ["https://a/", "https://b/"], "maxCharacters": share})
         self.assertLessEqual(len(two), MAX_RESULT)
-        self.assertIn("short", two)   # the second page isn't lost in the middle of a clipped result
-        self.assertTrue(two.endswith(f"[Each page was cut at {asked[0]} characters: https://a/. "
-                                     "Fetch one page alone to read more of it.]"), two[-200:])
-        self.assertNotIn("cut", one)
+        self.assertIn("short", two)
+        self.assertIn(f"[Showing characters 0 to {share}: fetch this URL with offset={share} to read more.]", two)
+        self.assertNotIn("web_fetch_exa", two, "the model's tool is fetch")
+        rest = fetch.run({"urls": ["https://a/"], "offset": share}, None)
+        self.assertEqual(asked[1]["offset"], share)
+        self.assertTrue(rest.endswith("a" * (5000 - share)), rest[-100:])
+        self.assertNotIn("Showing", fetch.run({"urls": ["https://b/"]}, None))
+        self.assertTrue(fetch.run({"urls": ["https://a/"], "offset": "x"}, None).startswith("Error"))
         self.assertIn("characters omitted; print less ...]", clip("x" * 7000, hint="print less"))
 
-    def test_search_results_share_the_result_and_drop_empty_fields(self):
+    def test_fetch_reads_on_when_it_downloads_a_page_itself(self):
+        from unittest import mock
         from lobsta.tools import MAX_RESULT, web
-        def hit(n, text):
-            return f"Title: t{n}\nURL: https://e.example/{n}\nPublished: N/A\nAuthor: N/A\nHighlights:\n{text}"
-        raw = "\n\n".join([hit(1, "a" * 11000), hit(2, "b" * 1500), hit(3, "c" * 4000), hit(4, "short")])
-        out = web.results(raw, MAX_RESULT)
-        self.assertLessEqual(len(out), MAX_RESULT)
-        self.assertEqual(out.count("Title: "), 4)
-        self.assertIn("b" * 1300, out, "a middle result keeps its share")
-        self.assertIn("Highlights:\nshort", out)
-        self.assertNotIn("N/A", out)
-        self.assertEqual(out.count("[... fetch the URL to read more]"), 2)
-        self.assertEqual(web.results("", MAX_RESULT), "")
-        self.assertEqual(web.results("Title: x\nURL: https://e.example\nPublished: 2026-01-02", MAX_RESULT),
-                         "Title: x\nURL: https://e.example\nPublished: 2026-01-02")
+
+        def exa(tool, args, key=""):
+            raise RuntimeError("Exa can't read it")
+
+        fetch = self.fetch_tool(exa)["fetch"]
+        share = MAX_RESULT - 300
+        with mock.patch.object(web, "direct_fetch", lambda url: "x" * share + "y" * 100):
+            first = fetch.run({"urls": ["https://a/"]}, None)
+            self.assertTrue(first.endswith(f"[Showing characters 0 to {share} of {share + 100}: "
+                                           f"fetch this URL with offset={share} to read more.]"), first[-150:])
+            self.assertEqual(fetch.run({"urls": ["https://a/"], "offset": share}, None), "URL: https://a/\n\n" + "y" * 100)
+            self.assertIn("past the end of the page", fetch.run({"urls": ["https://a/"], "offset": 10 ** 6}, None))
+
+    def test_rate_limit_pauses_search_and_tells_the_model(self):
+        from unittest import mock
+        from lobsta.tools import web
+        calls = []
+
+        def exa(tool, args, key=""):
+            calls.append(tool)
+            raise RuntimeError("Exa returned HTTP 429 (free tier's rate limit: add a free Exa key with  lobsta setup)")
+
+        tools = self.fetch_tool(exa)
+        with self.assertLogs("lobsta.web", "WARNING") as logs:
+            self.assertEqual(tools["web_search"].run({"query": "q"}, None), web.UNAVAILABLE)
+        self.assertIn("rate limit", logs.output[0])
+        self.assertNotIn("lobsta setup", web.UNAVAILABLE, "the hint is for the user, not the model")
+        self.assertEqual(tools["web_search"].run({"query": "q"}, None), web.UNAVAILABLE)
+        with mock.patch.object(web, "direct_fetch", lambda url: "page text"):
+            self.assertEqual(tools["fetch"].run({"urls": ["https://a/"]}, None), "URL: https://a/\n\npage text")
+        self.assertEqual(calls, ["web_search_exa"], "paused: Exa isn't asked again")
+        with mock.patch.object(web.time, "time", lambda: 10 ** 12):   # after the pause
+            tools["web_search"].run({"query": "q"}, None)
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(web.rate_limited(RuntimeError("You've hit Exa's free MCP rate limit. Create a free account")))
+        self.assertFalse(web.rate_limited(RuntimeError("Exa returned HTTP 500")))
 
     def test_fetch_refuses_local_and_private_addresses(self):
         from lobsta.tools import web
@@ -464,7 +506,7 @@ class SearchProviders(unittest.TestCase):
                     "http://10.0.0.5/", "http://169.254.169.254/latest/meta-data/", "http://[::1]:8080/",
                     "http://[::ffff:127.0.0.1]/", "http://0.0.0.0/", "file:///etc/passwd"]:
             with self.assertRaises(ValueError, msg=url):
-                web.direct_fetch(url, 1000)
+                web.direct_fetch(url)
         web.check_public("https://93.184.215.14/")   # a public address is fine
         redirect = web._PublicRedirects()
         with self.assertRaises(ValueError):   # a public page redirecting to a local one

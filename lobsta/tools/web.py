@@ -21,8 +21,15 @@ from lobsta.tools import MAX_RESULT, Tool
 
 EXA_MCP = "https://mcp.exa.ai/mcp"
 UA = f"lobsta/{__version__}"
-RETRY = (2, 5)   # seconds to wait after HTTP 429 before trying again
+RETRY = (2, 5, 15)   # seconds to wait after HTTP 429 before trying again
 NO_CREDITS = "your Exa key has no credits left (dashboard.exa.ai); searching on the free tier, which is rate-limited"
+PAUSE = 60   # seconds without Exa after its rate limit: it lasts minutes, and each try costs the model a step
+RATE_LIMITED = "Exa's rate limit: searches pause for a minute; reading pages still works"
+# what the model gets instead: without it, it kept retrying and scraping search pages until its step limit
+UNAVAILABLE = ("Search is unavailable for now (rate limit). Don't search again for this message: answer from what "
+               "you know and what you have read, and tell the user search was unavailable.")
+# Exa ends a cut page with how to read on, in the terms of its own tool
+EXA_MORE = re.compile(r"\[Showing characters (\d+) to (\d+)\. Call web_fetch_exa with this URL and offset=\d+ to read more\.\]")
 log = logging.getLogger("lobsta.web")
 
 
@@ -72,6 +79,17 @@ def results(text: str, limit: int) -> str:
         left -= caps[i]
     return "\n\n".join(b if len(b) <= caps[i] else b[:caps[i] - len(more)].rstrip() + more
                         for i, b in enumerate(blocks))
+
+
+def rate_limited(error: Exception) -> bool:
+    """HTTP 429, or the same said in a tool error (Exa's MCP does both)."""
+    first = str(error).split("\n", 1)[0].lower()
+    return bool(re.search(r"\b429\b", first)) or "rate limit" in first
+
+
+def more(start: int, end: int, total: int = 0) -> str:
+    """The note at the end of a cut page."""
+    return f"[Showing characters {start} to {end}{f' of {total}' if total else ''}: fetch this URL with offset={end} to read more.]"
 
 
 def no_credits(error: Exception) -> bool:
@@ -154,7 +172,8 @@ class _PublicRedirects(urllib.request.HTTPRedirectHandler):
 _opener = urllib.request.build_opener(_PublicRedirects)
 
 
-def direct_fetch(url: str, max_chars: int) -> str:
+def direct_fetch(url: str) -> str:
+    """A page as text, downloaded from here (at most 3 MB of it)."""
     check_public(url)
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html,text/plain,*/*;q=0.5"})
     with _opener.open(req, timeout=30) as r:
@@ -164,14 +183,16 @@ def direct_fetch(url: str, max_chars: int) -> str:
     if not kind.startswith("text/") and kind not in ("application/json", "application/xml", "application/xhtml+xml"):
         raise ValueError(f"{kind} is not text; download it with python in the sandbox instead")
     text = raw.decode(charset, errors="replace")
-    return (html_to_text(text) if "html" in kind else text)[:max_chars]
+    return html_to_text(text) if "html" in kind else text
 
 
 def tools(config) -> list[Tool]:
     s = config.search
     told = []
 
-    def call(tool: str, arguments: dict) -> str:
+    paused = [0.0]   # until when Exa is skipped, after its rate limit
+
+    def exa_or_free_tier(tool: str, arguments: dict) -> str:
         try:
             return exa(tool, arguments, s.exa_api_key)
         except RuntimeError as e:   # the key's account ran out of credits: the free tier still works
@@ -182,43 +203,61 @@ def tools(config) -> list[Tool]:
                 return exa(tool, arguments)
             raise
 
+    def call(tool: str, arguments: dict) -> str:
+        if time.time() < paused[0]:
+            raise RuntimeError("Exa rate limit (paused)")
+        try:
+            return exa_or_free_tier(tool, arguments)
+        except RuntimeError as e:
+            if rate_limited(e):
+                log.warning(RATE_LIMITED)
+                paused[0] = time.time() + PAUSE
+            raise
+
     def search(args, turn):
         query = str(args.get("query", "")).strip()
         if not query:
             return "Error: empty query"
         n = max(1, min(int(args.get("num_results", 5)), 10))
-        return results(call("web_search_exa", {"query": query, "numResults": n}), MAX_RESULT) or "No results."
+        try:
+            found = call("web_search_exa", {"query": query, "numResults": n})
+        except RuntimeError as e:
+            if rate_limited(e):
+                return UNAVAILABLE
+            raise
+        return results(found, MAX_RESULT) or "No results."
 
     def fetch(args, turn):
         urls = args.get("urls") or ([args["url"]] if args.get("url") else [])
         urls = [str(u) for u in urls][:5]
         if not urls:
             return "Error: give urls"
-        share = MAX_RESULT // len(urls) - 150   # the pages share one result; room for titles
+        try:
+            offset = max(0, int(args.get("offset") or 0))
+        except (TypeError, ValueError):
+            return "Error: offset must be a whole number"
+        share = MAX_RESULT // len(urls) - 300   # the pages share one result; room for titles and notes
         text = ""
         try:   # Exa reads pages for us (handles JS pages and PDFs; sites see Exa, not us)
-            text = call("web_fetch_exa", {"urls": urls, "maxCharacters": share})
-            # one section per page: "# Title\nURL: ...\n\ntext"
-            pages = [(m[1], len(m[0])) for m in re.finditer(r"(?ms)^# [^\n]*\nURL: (\S+).*?(?=^# [^\n]*\nURL: |\Z)", text)]
+            text = call("web_fetch_exa", {"urls": urls, "maxCharacters": share, **({"offset": offset} if offset else {})})
         except Exception:
             pass
-        if not text.strip():
-            out, pages = [], []
-            for u in urls:
-                try:
-                    page = direct_fetch(u, share)
-                    pages.append((u, len(page) + 150))
-                    out.append(f"URL: {u}\n\n{page}")
-                except Exception as e:
-                    out.append(f"URL: {u}\nError: {e}")
-            text = "\n\n---\n\n".join(out)
-        cut = [u for u, size in pages if size >= share]
-        if cut and len(urls) > 1:
-            text += (f"\n\n[Each page was cut at {share} characters: {', '.join(cut)}. "
-                     "Fetch one page alone to read more of it.]")
-        elif cut:
-            text += f"\n\n[The page was cut at {share} characters.]"
-        return text
+        if text.strip():
+            return EXA_MORE.sub(lambda m: more(int(m[1]), int(m[2])), text).replace("web_fetch_exa", "fetch")
+        out = []
+        for u in urls:
+            try:
+                page = direct_fetch(u)
+            except Exception as e:
+                out.append(f"URL: {u}\nError: {e}")
+                continue
+            part = page[offset:offset + share]
+            if not part:
+                out.append(f"URL: {u}\nError: offset {offset} is past the end of the page ({len(page)} characters)")
+            else:
+                end = offset + len(part)
+                out.append(f"URL: {u}\n\n{part}" + (f"\n\n{more(offset, end, len(page))}" if end < len(page) else ""))
+        return "\n\n---\n\n".join(out)
 
     return [
         Tool("web_search",
@@ -230,9 +269,12 @@ def tools(config) -> list[Tool]:
              search),
         Tool("fetch",
              "Read web pages as text (articles, docs, PDFs). Use after web_search when highlights are not enough. "
-             "The pages share about 6,000 characters: fetch fewer pages at once to read more of each.",
+             "The pages share about 6,000 characters: fetch fewer pages at once to read more of each. A page that "
+             "was cut ends with the offset to read on from.",
              {"type": "object", "properties": {
-                 "urls": {"type": "array", "items": {"type": "string"}, "description": "1-5 URLs"}},
+                 "urls": {"type": "array", "items": {"type": "string"}, "description": "1-5 URLs"},
+                 "offset": {"type": "integer", "description": "Where to start reading, from the note at the end "
+                                                              "of a cut page (default 0)"}},
               "required": ["urls"]},
              fetch),
     ]

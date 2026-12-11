@@ -3,6 +3,17 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); before 1.0,
 minor versions may change the config format (old formats keep loading where possible).
 
+## 0.6.4 — 2026-12-11
+
+### Changed
+- **The model can read a long page to the end.** `fetch` takes an `offset`, and a cut page ends
+  with the one to read on from. Before, only a page's first ~6,000 characters could be read
+  (Exa's own note named a tool the model doesn't have). New eval case: the end of a long page.
+- **Search copes with Exa's free-tier rate limit.** Exa is asked again after 2, 5 and 15
+  seconds; if it still refuses, search pauses for a minute and the model is told to answer from
+  what it has. Before, it kept retrying and scraping search pages until its 20 steps ran out.
+  Reading pages keeps working meanwhile.
+
 ## 0.6.3 — 2026-12-11
 
 ### Added
