@@ -10,7 +10,7 @@ Everything lobsta keeps is in one folder, `~/.lobsta` (set `LOBSTA_HOME` to use 
 | `allowed-users` | Telegram accounts allowed to use the bot (written by pairing) |
 | `system.md` | Optional: your own system prompt, replacing the built-in one |
 | `chats/` | Conversations, one folder each, with the files sent and made in them |
-| `update-check` | When lobsta last asked PyPI for its latest version, and the answer |
+| `update-check` | When lobsta last asked GitHub for its latest version, and the answer |
 
 `lobsta setup` writes `config.toml`; `lobsta config` opens it in an editor and checks it.
 Restart lobsta after a change. An annotated example with every option:

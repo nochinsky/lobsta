@@ -1,8 +1,8 @@
-# Runs when a version tag is pushed (git tag v0.2.0 && git push --tags):
-# publishes the package to PyPI and the sandbox image to GitHub's container registry.
-# One-time setup: on pypi.org, add a "trusted publisher" for this repository and workflow
-# (release.yml, environment "pypi"); after the first image push, make the
-# lobsta-sandbox package public in GitHub → Packages.
+# Runs when a version tag is pushed (git tag v0.7.0 && git push --tags): builds lobsta for
+# Linux amd64 and arm64, publishes them with their SHA256SUMS as a GitHub release (install.sh
+# downloads the latest), and pushes the sandbox image to GitHub's container registry.
+# One-time setup: after the first image push, make the lobsta-sandbox package public in
+# GitHub → Packages.
 name: Release
 
 on:
@@ -10,21 +10,34 @@ on:
     tags: ["v*"]
 
 jobs:
-  pypi:
+  binaries:
     runs-on: ubuntu-latest
-    environment: pypi
     permissions:
-      contents: read    # check out the code (needed when the repository is private)
-      id-token: write   # trusted publishing; no API token stored
+      contents: write   # create the release
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-go@v6
         with:
-          python-version: "3.13"
+          go-version-file: go.mod
       - name: Check the tag matches the version
-        run: test "v$(python -c 'import lobsta; print(lobsta.__version__)')" = "${GITHUB_REF_NAME}"
-      - run: python -m pip install build && python -m build
-      - uses: pypa/gh-action-pypi-publish@release/v1
+        run: grep -q "^var Version = \"${GITHUB_REF_NAME#v}\"$" internal/version/version.go
+      - run: go test ./...
+      - name: Build
+        run: |
+          mkdir dist
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath \
+              -ldflags "-s -w -X github.com/nochinsky/lobsta/internal/version.Version=${GITHUB_REF_NAME#v}" \
+              -o dist/lobsta-linux-$arch .
+          done
+          (cd dist && sha256sum lobsta-linux-* > SHA256SUMS)
+          dist/lobsta-linux-amd64 --version
+      - name: Release notes from CHANGELOG.md
+        run: awk -v v="${GITHUB_REF_NAME#v}" '$0 ~ "^## " v " " {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "lobsta ${GITHUB_REF_NAME#v}" --notes-file notes.md
 
   sandbox-image:
     runs-on: ubuntu-latest
@@ -35,9 +48,9 @@ jobs:
       - uses: actions/checkout@v5
       - name: Log in to ghcr.io
         run: echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
-      # Tag 2 must match PUBLISHED_IMAGE in lobsta/tools/sandbox.py; bump both when the Containerfile changes.
+      # Tag 2 must match PublishedImage in internal/tools/sandbox.go; bump both when the Containerfile changes.
       - name: Build and push
         run: |
           image=ghcr.io/${{ github.repository_owner }}/lobsta-sandbox
-          podman build -t $image:2 lobsta/data
+          podman build -t $image:2 data
           podman push $image:2

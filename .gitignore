@@ -1,10 +1,5 @@
-__pycache__/
-*.py[cod]
-*.egg-info/
-build/
-dist/
-.venv/
-.lobsta-test/
+/lobsta
+/dist/
 .DS_Store
 Thumbs.db
 .vscode/

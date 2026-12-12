@@ -3,6 +3,29 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org/); before 1.0,
 minor versions may change the config format (old formats keep loading where possible).
 
+## 0.7.0 — 2026-12-12
+
+### Changed
+- **lobsta is one file now.** It was rewritten in Go: a single static binary, with no Python
+  or uv to install. The installer downloads it from the GitHub release (checked against its
+  `SHA256SUMS`) into `~/.local/bin`; running the installer again updates it. Settings,
+  conversations, paired accounts and the sandbox image are kept and read as they are; the
+  installer removes the earlier Python package (uv or pipx). Commands, Telegram behaviour,
+  tools, the system prompt and the config file are unchanged.
+- The daily update check asks GitHub's latest release instead of PyPI, and the update command
+  it shows is the installer.
+- `/stop` ends a model request, a search or running Python the same way (the turn's context),
+  and stops the sandbox's code once instead of up to three times.
+- A Telegram server error (HTTP 5xx) is retried like a network blip, instead of failing the
+  answer.
+- `fetch`'s direct download checks the address it actually connects to, so a name that
+  resolves to a local address after the check is refused too.
+- The "Podman is not installed" hint names this system's package manager (pacman, dnf, zypper
+  or apt).
+- `calc` works out powers with a whole exponent exactly before rounding, like Python's `pow`
+  (compound interest came out a few digits off at the end); its errors are plain sentences,
+  without Python's exception names. Complex numbers are refused.
+
 ## 0.6.5 — 2026-12-11
 
 ### Added

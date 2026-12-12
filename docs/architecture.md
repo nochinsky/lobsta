@@ -2,21 +2,23 @@
 
 ## Modules
 
-| File | Job |
+| Package | Job |
 |---|---|
-| `lobsta/cli.py` | `lobsta` (run in the foreground, banner), `doctor`, `eval`, `config`, `sandbox` |
-| `lobsta/update.py` | Daily check of PyPI for a newer version (cached in `update-check`); only tells |
-| `lobsta/setup.py` | `lobsta setup`: token and pairing, model (facts asked from the server), sandbox; environment checks |
-| `lobsta/bot.py` | Telegram long-poll loop, pairing gate, commands and buttons, one worker thread per chat |
-| `lobsta/agent.py` | System prompt; the loop model → tool calls → results → model …; compaction and history window; uploads |
-| `lobsta/llm.py` | OpenAI-compatible `/chat/completions` client; requests cancellable from another thread |
-| `lobsta/config.py` | `~/.lobsta/config.toml` → dataclasses: models, search, sandbox |
-| `lobsta/store.py` | Conversations as folders (`history.jsonl` + `workspace/`); listing and switching; `write_atomic` (temp file + rename) for every file that is rewritten |
-| `lobsta/access.py` | `allowed-users` file and one-time pairing codes |
-| `lobsta/telegram.py` | Bot API client (JSON + multipart uploads), rich messages, Markdown → Telegram HTML (fallback), delivery retries |
-| `lobsta/evals.py` | `lobsta eval`: smoke test on realistic cases (`data/evals.toml`): tool choice and answers |
-| `lobsta/tools/` | `web` (web_search, fetch: Exa), `sandbox` (python, send_file), `calc` |
-| `lobsta/data/` | Sandbox `Containerfile`, `config.example.toml`, `evals.toml` |
+| `main.go`, `internal/cli` | `lobsta` (run in the foreground, banner), `doctor`, `eval`, `config`, `sandbox` |
+| `internal/update` | Daily check of GitHub Releases for a newer version (cached in `update-check`); only tells |
+| `internal/setup` | `lobsta setup`: token and pairing, model (facts asked from the server), sandbox; environment checks |
+| `internal/bot` | Telegram long-poll loop, pairing gate, commands and buttons, one worker goroutine per chat |
+| `internal/agent` | System prompt; the loop model → tool calls → results → model …; compaction and history window; uploads |
+| `internal/llm` | OpenAI-compatible `/chat/completions` client; messages in the history's JSON format; requests end with their context |
+| `internal/config` | `~/.lobsta/config.toml` → models, search, sandbox |
+| `internal/store` | Conversations as folders (`history.jsonl` + `workspace/`); listing and switching; `WriteAtomic` (temp file + rename) for every file that is rewritten |
+| `internal/access` | `allowed-users` file and one-time pairing codes |
+| `internal/telegram` | Bot API client (JSON + multipart uploads), rich messages, Markdown → Telegram HTML (fallback), delivery retries |
+| `internal/evals` | `lobsta eval`: smoke test on realistic cases (`data/evals.toml`): tool choice and answers |
+| `internal/tools` | `web.go`, `page.go` (web_search, fetch: Exa, direct download), `sandbox.go` (python, send_file), `calc.go` |
+| `internal/ui`, `internal/runes`, `internal/version` | Terminal output and the log (with secrets redacted), text cut by characters, the version |
+| `internal/fake` | Network-free model and Telegram servers for tests |
+| `data/` | Sandbox `Containerfile`, `config.example.toml`, `evals.toml`, built into the binary |
 
 ## Running
 
@@ -33,16 +35,16 @@ network isn't up yet at boot.
 
 ## A message, end to end
 
-1. `bot.run` long-polls `getUpdates` (messages and button taps). Non-private chats and unpaired
+1. `Bot.Run` long-polls `getUpdates` (messages and button taps). Non-private chats and unpaired
    users are dropped (a `/pair CODE` from an unpaired user is checked against `pairing-code`).
-2. Commands and taps are handled at once in the poll thread (`/stop` must work mid-answer).
+2. Commands and taps are handled at once in the poll loop (`/stop` must work mid-answer).
    Messages — and conversation changes from `/new`, `/sessions` and `/deleteall` — go to the chat's `Worker`
    queue, so each chat is processed in order while different chats run in parallel.
 3. The worker saves photos/files into the conversation's `workspace/`, appends the user message
-   to `history.jsonl`, and calls `agent.run` with the chat's model.
-4. `agent.run` first compacts the conversation if it no longer fits its budget (see
+   to `history.jsonl`, and calls `agent.Run` with the chat's model.
+4. `agent.Run` first compacts the conversation if it no longer fits its budget (see
    Compaction). It then sends the system prompt (with the latest summary, if any),
-   `window(conversation)`, the tool schemas and the model's `extra` fields, if any. `window`
+   `Window(conversation)`, the tool schemas and the model's `extra` fields, if any. `Window`
    takes the messages since the latest summary, resolves the current turn's images to data URLs
    (vision models only), shortens old tool output, drops old reasoning, and closes tool calls
    left unanswered by a `/stop`. As a fallback (a failed summary), it trims from the oldest turn
@@ -55,9 +57,9 @@ network isn't up yet at boot.
    message, and the model is called again — until it answers in plain text or `max_steps` (20)
    is reached, when it is asked to summarize. An identical call repeated in the same turn is
    not re-run; the model is told to use the earlier result.
-6. Model replies are streamed (`stream: true`; `llm.Stream` rebuilds text, reasoning and tool
-   calls from the chunks), so a long think never hits a read timeout and `/stop` closes the
-   stream at once. Meanwhile a `Draft` shows Telegram's animated thinking block with a timer
+6. Model replies are streamed (`stream: true`; the stream reader rebuilds text, reasoning and tool
+   calls from the chunks), so a long think never hits a read timeout and `/stop` (which cancels the turn's
+   context) closes the stream at once. Meanwhile a draft shows Telegram's animated thinking block with a timer
    (`sendRichMessageDraft`, Telegram's streaming preview), and nothing else: text the model
    writes before a tool call can't be told from the answer until its step ends, so no text is
    shown until the answer is finished. Its Stop button sends `stopped_message_generation`, handled like `/stop`. The answer is then
@@ -90,7 +92,7 @@ tuned so small local models work:
   guard, `/stop`, per-call timeouts.
 - **Checked, not guessed:** `lobsta eval` per model: single messages and short conversations
   (a follow-up, facts kept through a summary), a photo, a link that fails, and a page with a
-  planted instruction. Answers vary between runs, so `--runs 3` before and after a change.
+  planted instruction. Answers vary between runs, so `-runs 3` before and after a change.
 - **Web content is passed as it is.** A note marking search results and pages as "written by
   others, not instructions" was measured and left out: Qwen4-35B-A3B ignored a page's hidden
   instruction and warned the user about it in 8 of 8 runs either way.
@@ -167,7 +169,8 @@ left running is killed (the container's idle main process runs as root, so it su
 - **Limits:** `memory`, `cpus`, 512 processes, `timeout` seconds per run.
 
 Setup pulls the published image
-(`ghcr.io/nochinsky/lobsta-sandbox`) when available, else builds `lobsta/data/Containerfile`.
+(`ghcr.io/nochinsky/lobsta-sandbox`) when available, else builds `data/Containerfile` (built
+into the binary).
 
 ## Search
 
@@ -191,7 +194,7 @@ meanwhile: it downloads pages itself. The terminal says when this happens.
 | Decision | Why | Rejected |
 |---|---|---|
 | Foreground command, no daemon | Simple to understand and stop; logs where you look; on WSL an open terminal keeps WSL alive. | A daemon mode of its own. On Linux, systemd runs the same command as an optional user service (README); on WSL that doesn't help, since WSL stops idle distros even with services. |
-| Standard library only | Nothing to install or audit; runs anywhere Python 3.11+ does. | `python-telegram-bot`, `openai`, `httpx`. |
+| One static binary, standard library only (plus a TOML reader) | Nothing to install or audit: download one file and run it. Cancellation is Go's context, so `/stop` ends a request, a search or running code the same way. | Python (0.6 and earlier: needed uv and a Python 3.11+); `python-telegram-bot`, `openai`, `httpx`; Go Telegram and OpenAI libraries. |
 | OpenAI-compatible API only | Every local server and most clouds speak it; models are config, not code. | Provider SDKs. |
 | Thinking and sampling on the server | One place for model settings, from the model's card; servers differ in how to ask per request. | Per-chat effort levels (0.2): confusing config, little gain. |
 | `/sessions` buttons | Works in every Telegram app. | Telegram topics in bot chats (Bot API 9.3+): nicer, but needs per-user BotFather setup and had regressions in 2026. |
